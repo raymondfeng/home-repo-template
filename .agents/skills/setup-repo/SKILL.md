@@ -27,7 +27,8 @@ owner only for decisions. Change nothing outside this repo.
    commits. For each repo the owner accepts, write one line under `AGENTS.md` → "Other Repos": its name, what it is,
    its local path, its remote, the repos it uses ("Uses `<name>`"; ask the owner, never guess), and a hint if it needs
    one. Keep each pointer on one line. Remove the two placeholder lines, then run
-   `python3 -I scripts/check-pointers.py`: it must report no failure. Past about 20 repos,
+   `python3 -I scripts/check-pointers.py`: it must report no failure. If this repo is public and a pointer names a
+   private repo, say so before you go on: a doc about that repo's code must not be written here. Past about 20 repos,
    group the lines into one file per area under `repos/` and list the areas instead.
 3. **The glossary.** Ask for the three to ten terms that the project has fixed, and for each the words to avoid. Write
    them into `CONTEXT.md`. If the owner has none yet, leave the stub.

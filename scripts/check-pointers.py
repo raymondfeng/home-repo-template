@@ -10,8 +10,9 @@ A pointer is one list line under "## Other Repos" in AGENTS.md, or any list line
 
 A pointer fails when its path exists and is not a git checkout, when the checkout's origin is not the remote the
 pointer names, or when "Uses" names a repo that has no pointer. A path that does not exist is "not cloned": that is
-allowed, because the pointer says where to clone from. Branch, dirty files and commits behind are printed, never
-failed. "behind" counts against origin's default branch as of the last fetch: this script does not fetch.
+allowed, because the pointer says where to clone from. Branch, dirty files, commits ahead and commits behind are
+printed, never failed. "ahead" counts the commits on HEAD that no branch of origin holds: work that is not pushed.
+"behind" counts against origin's default branch. Both are as of the last fetch: this script does not fetch.
 A pointer that names no remote shows "no remote": its origin is not checked.
 A line whose name holds a `<placeholder>` is skipped. Run from the repo root. Exits 1 on any failure."""
 import glob, os, re, subprocess, sys, tempfile
@@ -59,18 +60,18 @@ def check(found, root):
     rows, bad = [], []
     for name, path, remote, uses in found:
         if "<" in name:
-            rows.append((name, "placeholder", "", "", ""))
+            rows.append((name, "placeholder", "", "", "", ""))
             continue
         for u in uses:
             if u not in names:
                 bad.append(f"{name}: Uses `{u}`, which has no pointer")
         full = os.path.normpath(os.path.join(root, os.path.expanduser(path)))
         if not os.path.exists(full):
-            rows.append((name, "not cloned", "", "", ""))
+            rows.append((name, "not cloned", "", "", "", ""))
             continue
         if git(full, "rev-parse", "--git-dir") is None:
             bad.append(f"{name}: {path} exists and is not a git checkout")
-            rows.append((name, "NOT A REPO", "", "", ""))
+            rows.append((name, "NOT A REPO", "", "", "", ""))
             continue
         state = "ok" if remote else "no remote"  # nothing to compare: visible, not a failure
         origin = git(full, "remote", "get-url", "origin")
@@ -79,15 +80,17 @@ def check(found, root):
             state = "WRONG REMOTE"
         head = git(full, "symbolic-ref", "--short", "refs/remotes/origin/HEAD") or "origin/main"
         behind = git(full, "rev-list", "--count", f"HEAD..{head}")
+        ahead = git(full, "rev-list", "--count", "HEAD", "--not", "--remotes=origin")
         dirty = git(full, "status", "--porcelain") or ""
         rows.append((name, state, git(full, "branch", "--show-current") or "(detached)",
-                     str(len(dirty.splitlines())), behind if behind is not None else "?"))
+                     str(len(dirty.splitlines())), ahead if ahead is not None else "?",
+                     behind if behind is not None else "?"))
     return rows, bad
 
 
 def report(rows, bad):
-    head = ("repo", "state", "branch", "dirty", "behind")
-    width = [max(len(r[i]) for r in [head] + rows) for i in range(5)]
+    head = ("repo", "state", "branch", "dirty", "ahead", "behind")
+    width = [max(len(r[i]) for r in [head] + rows) for i in range(6)]
     for r in [head] + rows:
         print("  ".join(c.ljust(w) for c, w in zip(r, width)).rstrip())
     for b in bad:
@@ -134,7 +137,25 @@ def selftest():
         if bad or rows[0][1] != "no remote":
             wrong += 1
             print(f"selftest wrong: a pointer with no remote must show 'no remote': {rows!r} {bad!r}")
-        print(f"selftest: {len(cases) + 2} cases, {wrong} wrong")
+        # ahead and behind: a clone with one pushed commit, one commit that is not pushed, and one it has not merged
+        def run(*a):
+            subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *a], check=True,
+                           capture_output=True)
+        up, work, other = (os.path.join(tmp, n) for n in ("up.git", "work", "other"))
+        run("init", "-q", "--bare", "-b", "main", up)
+        run("clone", "-q", up, work)
+        run("-C", work, "commit", "-q", "--allow-empty", "-m", "pushed")
+        run("-C", work, "push", "-q", "origin", "HEAD:main")
+        run("clone", "-q", up, other)
+        run("-C", other, "commit", "-q", "--allow-empty", "-m", "theirs")
+        run("-C", other, "push", "-q", "origin", "HEAD:main")
+        run("-C", work, "fetch", "-q", "origin")
+        run("-C", work, "commit", "-q", "--allow-empty", "-m", "not pushed")
+        rows, bad = check(pointers("## Other Repos\n\n- `work` (`a clone`): `../work`.\n", False), home)
+        if bad or rows[0][4:] != ("1", "1"):
+            wrong += 1
+            print(f"selftest wrong: wanted ahead 1 and behind 1, got {rows!r} {bad!r}")
+        print(f"selftest: {len(cases) + 3} cases, {wrong} wrong")
         return not wrong
 
 
