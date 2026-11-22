@@ -12,6 +12,7 @@ A pointer fails when its path exists and is not a git checkout, when the checkou
 pointer names, or when "Uses" names a repo that has no pointer. A path that does not exist is "not cloned": that is
 allowed, because the pointer says where to clone from. Branch, dirty files and commits behind are printed, never
 failed. "behind" counts against origin's default branch as of the last fetch: this script does not fetch.
+A pointer that names no remote shows "no remote": its origin is not checked.
 A line whose name holds a `<placeholder>` is skipped. Run from the repo root. Exits 1 on any failure."""
 import glob, os, re, subprocess, sys, tempfile
 
@@ -71,7 +72,7 @@ def check(found, root):
             bad.append(f"{name}: {path} exists and is not a git checkout")
             rows.append((name, "NOT A REPO", "", "", ""))
             continue
-        state = "ok"
+        state = "ok" if remote else "no remote"  # nothing to compare: visible, not a failure
         origin = git(full, "remote", "get-url", "origin")
         if remote and "<" not in remote and not (origin and same_remote(origin, remote)):
             bad.append(f"{name}: the pointer names {remote}, the checkout's origin is {origin}")
@@ -123,7 +124,17 @@ def selftest():
             if not ok:
                 wrong += 1
                 print(f"selftest wrong: wanted {want!r}, got {bad!r}, for: {body}")
-        print(f"selftest: {len(cases)} cases, {wrong} wrong")
+        # repos/<area>.md: every list line with a path is a pointer, under any heading
+        area = "# Area\n\n## Libraries\n\n- `lib` (`a library`): `../lib`. Clone from `git@example.com:acme/other.git` if missing.\n"
+        rows, bad = check(pointers(area, True), home)
+        if not any("origin is" in b for b in bad):
+            wrong += 1
+            print(f"selftest wrong: an area file's pointer was not checked: {bad!r}")
+        rows, bad = check(pointers("## Other Repos\n\n- `lib` (`a library`): `../lib`.\n", False), home)
+        if bad or rows[0][1] != "no remote":
+            wrong += 1
+            print(f"selftest wrong: a pointer with no remote must show 'no remote': {rows!r} {bad!r}")
+        print(f"selftest: {len(cases) + 2} cases, {wrong} wrong")
         return not wrong
 
 
