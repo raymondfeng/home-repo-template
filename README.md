@@ -12,8 +12,8 @@ drift apart, and a decision that crosses two repositories has no place to live.
 A Home Repo is the one repository that you start in. It holds what is true across the whole project:
 
 - **The rules.** One `AGENTS.md` that every session loads: how to work, when to stop and ask, which words to use.
-- **The pointers.** One line for each other repository: its name, what it is, its local path, its remote, and a hint
-  such as "read its `AGENTS.md` before you change it".
+- **The pointers.** One line for each other repository: its name, what it is, its local path, its remote, the
+  repositories it uses, and a hint such as "read its `AGENTS.md` before you change it".
 - **The shared skills.** The method of the project, kept under version control and the same for every person.
 - **The record.** Designs, decisions, plans, meeting notes and reads of outside sources, as dated Markdown files.
 
@@ -21,7 +21,13 @@ Each other repository keeps what is true of that repository alone: its code, its
 `AGENTS.md`, its own skills, its issues and its history. Nothing moves out of it except the copies of shared material.
 
 It is not a monorepo. The code stays where it is. Use a Home Repo when one repository for everything is not possible,
-for example when some repositories are public and some are private.
+for example when some repositories are public and some are private. Other people call this pattern a meta-repo or a
+virtual monorepo.
+
+A monorepo gives an agent three things: it can read the whole system, it can write one change across every project
+that the change affects, and it keeps its context from one piece of work to the next. A Home Repo gives the first
+and the third. The pointers let the agent read across repositories, and the record carries the context. It does not
+give the second: a change that spans two repositories still lands as two changes, in an order that you choose.
 
 ## How it works
 
@@ -56,6 +62,7 @@ against the archive, and every meeting becomes a record with its decisions and i
 | `.agents/skills/capture-sync` | Turn a meeting or a chat into a record with rulings, proposals and todos |
 | `.agents/skills/share-report` | Build a page from a doc and check it by eye |
 | `scripts/check-quotes.py` | Checks each quote in a doc as a fixed string against its archive. `scripts/quote-reads.json` lists every read |
+| `scripts/check-pointers.py` | Checks each pointer in `AGENTS.md` against the checkout it names, and prints one table: the branch, the changed files and the commits behind for every repo |
 | `scripts/credscan.py` | A scan for credential patterns over the files you are about to commit or publish |
 | `.agents/skills/edit-deck` | Change, add or reorder a slide of a deck, export it to `.pptx` and publish it |
 | `projects/`, `scripts/build-deck.sh`, `docs/deck/` | The deck pipeline: a deck is a folder of hand-edited SVG slides under `projects/`; the script checks it, exports it and publishes the `.pptx` to `docs/deck/`. One three-slide example is included |
@@ -78,12 +85,13 @@ against the archive, and every meeting becomes a record with its decisions and i
 ## Set it up
 
 1. Copy this folder beside your other repos (on GitHub: "Use this template"), and clone it.
-2. Run the checks. All five must pass:
+2. Run the checks. All six must pass:
 
    ```bash
    python3 -I scripts/check-quotes.py --all            # the worked example: 1 of 1 reads pass
    python3 -I scripts/check-quotes.py --all --plant    # must exit 1
    python3 -I scripts/credscan.py --controls           # controls 15/15
+   python3 -I scripts/check-pointers.py --selftest     # 7 cases, 0 wrong
    python3 -I hooks/test-refuse-bare-deploy.py
    python3 -I scripts/build-hub.py --check             # the five generated hub files are current
    ```

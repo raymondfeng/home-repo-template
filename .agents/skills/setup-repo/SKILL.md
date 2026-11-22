@@ -25,7 +25,9 @@ owner only for decisions. Change nothing outside this repo.
 2. **The other repos.** List the git repos beside this one (`ls ..`, then `git -C <path> remote get-url origin` and
    `git -C <path> log -1 --format=%cs`). Show the list with a recommendation for each: point at the ones with recent
    commits. For each repo the owner accepts, write one line under `AGENTS.md` → "Other Repos": its name, what it is,
-   its local path, its remote, and a hint if it needs one. Remove the two placeholder lines. Past about 20 repos,
+   its local path, its remote, the repos it uses ("Uses `<name>`"; ask the owner, never guess), and a hint if it needs
+   one. Keep each pointer on one line. Remove the two placeholder lines, then run
+   `python3 -I scripts/check-pointers.py`: it must report no failure. Past about 20 repos,
    group the lines into one file per area under `repos/` and list the areas instead.
 3. **The glossary.** Ask for the three to ten terms that the project has fixed, and for each the words to avoid. Write
    them into `CONTEXT.md`. If the owner has none yet, leave the stub.
