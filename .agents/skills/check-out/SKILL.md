@@ -25,7 +25,8 @@ discipline. This skill puts them in order.
    - A PDF: download it and read it with page ranges. Never cite a number from a summarizing fetch.
 2. **Archive the full raw body** under `docs/assets/<topic>-<date>/`: the raw HTML or PDF, a text extraction made with
    a parser, and a `SNAPSHOT.txt` with the URLs, the date, the method and the sha256 of each file. Keep each capture
-   byte-identical. Note any licence that forbids posting the capture.
+   byte-identical. Note any licence that forbids posting the capture. A capture is on the site only if the read links
+   to the file itself; a folder name puts nothing there.
 3. **Write the read** in `docs/landscape/<topic>-read-<date>.md`. Lead with the answer. The provenance line names what
    you read. Quote as `*"…"*`. Tag every absence claim and every number DO-NOT-CITE until you have checked it in the
    archive. A spoken number stays DO-NOT-CITE. A vendor's figure is "X says".

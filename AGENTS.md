@@ -66,7 +66,7 @@ word and its date: `<topic>-read-2026-01-31.md`.
 - **Parse a structured format with a parser,** not a regex. Before you trust a zero, prove that the check finds a
   string you know is present.
 - **Archive the full raw body** of each source under `docs/assets/<topic>-<date>/`, with a `SNAPSHOT.txt` (URL, date,
-  method, sha256).
+  method, sha256). An archive file ships with the site only if a doc or a report links to it; the rest stay in git.
 - **Check every quote** as a fixed string against the archive: `python3 -I scripts/check-quotes.py`. On a miss, fix the
   doc. Never loosen the check.
 - **A spoken number is not citable.** A vendor's figure is "X says".

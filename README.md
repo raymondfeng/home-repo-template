@@ -63,6 +63,7 @@ against the archive, and every meeting becomes a record with its decisions and i
 | `.agents/skills/share-report` | Build a page from a doc and check it by eye |
 | `scripts/check-quotes.py` | Checks each quote in a doc as a fixed string against its archive. `scripts/quote-reads.json` lists every read |
 | `scripts/check-pointers.py` | Checks each pointer in `AGENTS.md` against the checkout it names, and prints one table: the branch, the changed files and the commits behind for every repo |
+| `scripts/shipped-assets.py` | Decides which archive files under `docs/assets/` ship with the site: only the ones that a shipped file names. The rest stay in git. `scripts/test-shipped-assets.py` holds its cases |
 | `scripts/credscan.py` | A scan for credential patterns over the files you are about to commit or publish |
 | `.agents/skills/edit-deck` | Change, add or reorder a slide of a deck, export it to `.pptx` and publish it |
 | `projects/`, `scripts/build-deck.sh`, `docs/deck/` | The deck pipeline: a deck is a folder of hand-edited SVG slides under `projects/`; the script checks it, exports it and publishes the `.pptx` to `docs/deck/`. One three-slide example is included |
@@ -142,6 +143,8 @@ version of it.
   violation, and the 404 page at a deep path.
 - **Run only against stand-ins for `cf` and `curl`:** the script's upload, its check for a newer deployment, and its
   `302` check. The script as a whole has not yet deployed a real site.
+- **The archive cut** (`scripts/shipped-assets.py`) was run in the script's dry run here, and its rule was measured
+  on a private corpus in a dry run: 564 of 11,645 archive files shipped. A site has not yet been deployed with it.
 - **Not measured:** a signed-in session through Access, and a zone other than the one used.
 
 `cf` is the only Cloudflare tool the template runs: the dry run, the upload, the deployments list, the Access

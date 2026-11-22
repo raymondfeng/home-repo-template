@@ -52,7 +52,8 @@ attaches the domain. Do not run that second deploy until the owner confirms that
 | `CREDENTIAL HIT` | The scan matched a file in the delta | Show the masked hit to the owner. An allowance is the owner's ruling: one exact string in `ALLOW_EXACT` in `scripts/credscan.py`, or a name exclusion |
 | `name exclusion not in the stage` | An excluded file moved | Fix the `EXCL` list in the script |
 | `OVERSIZE` | A file is over 25 MiB | Add it to `EXCL` by name; never re-encode it |
-| `TOO_MANY_FILES` | The dist holds more files than `MAX_FILES` | Exclude an archive by name, or raise `MAX_FILES` if the plan allows it |
+| `TOO_MANY_FILES` | The dist holds more files than `MAX_FILES` | Read `assets-shipped.txt` in the work folder for an archive that ships whole, then exclude it by name, or raise `MAX_FILES` if the plan allows it |
+| `ARCHIVE_CUT` | After the cut, the archive files in the dist are not the ones that `scripts/shipped-assets.py` names | Compare the two lists the message names. Run `python3 -I scripts/test-shipped-assets.py`. Do not edit the lists or the gate |
 | `cf deploy --dry-run failed` | cf rejected the config or could not run | Read the log it names. A new `CF_VERSION` may have changed a config key |
 | `EXCLUDED_IN_HUB` | A file in `EXCL` is a doc that the hub lists | Move it under `docs/assets/`, or remove it from git. Do not exclude a listed doc |
 | `LEAK`, `SYMLINK`, `EXCLUDED_PRESENT`, `… differs from <rev>` | The dist is wrong | Read the message. Never edit a gate to pass |

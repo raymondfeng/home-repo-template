@@ -92,8 +92,18 @@ for x in ${EXCL[@]+"${EXCL[@]}"}; do
   [ -e "$DIST/$x" ] || die "name exclusion not in the stage: $x (moved or renamed? fix the list)"
   rm -rf "${DIST:?}/$x"
 done
+# The archive cut: under docs/assets/ the dist keeps only the files that a shipped file names. The rest stay in git
+# for the quote check. The rule is in scripts/shipped-assets.py. The files that stay out are listed in the work folder.
+python3 -I scripts/shipped-assets.py "$DIST" --site "$SITE_URL" --cut > "$WORK/assets-dropped.txt" || die "the archive cut failed"
 
 # 3. Gates.
+# After the cut, the rule must name exactly the archive files that are left. A difference means that the cut and the
+# rule disagree, and a page would then link to a file that is not there.
+python3 -I scripts/shipped-assets.py "$DIST" --site "$SITE_URL" > "$WORK/assets-shipped.txt" || die "shipped-assets.py failed"
+if [ -d "$DIST/docs/assets" ]; then (cd "$DIST" && find docs/assets -type f | LC_ALL=C sort) > "$WORK/assets-left.txt"; else : > "$WORK/assets-left.txt"; fi
+LC_ALL=C sort -o "$WORK/assets-shipped.txt" "$WORK/assets-shipped.txt"
+cmp -s "$WORK/assets-shipped.txt" "$WORK/assets-left.txt" || die "ARCHIVE_CUT: the archive files in the dist are not the ones the rule names (compare assets-shipped.txt and assets-left.txt in $WORK)"
+echo "archive cut: $(wc -l < "$WORK/assets-left.txt" | tr -d ' ') archive files ship, $(wc -l < "$WORK/assets-dropped.txt" | tr -d ' ') stay out (list: $WORK/assets-dropped.txt)"
 # The hub pages and the search index are built from every tracked doc. A doc that is excluded from the dist would
 # still ship its title, its note and its whole text through them. Captures under docs/assets/ are not in the hub.
 for x in ${EXCL[@]+"${EXCL[@]}"}; do
@@ -137,6 +147,20 @@ echo "markers: ${#MARKERS[@]} found"
 # 4. The delta against the baseline, and the credential scan over it.
 shipped() { while read -r f; do if [ -f "$DIST/$f" ]; then echo "$f"; fi; done; }
 git diff --no-renames --name-only --diff-filter=AMT "$BASE" "$REV" | shipped > "$WORK/delta.txt"
+# An archive file ships from the day a file names it, which can be long after its own commit. Such a file is not in
+# the git delta, so the scan and the "name every added file" list would miss it. Apply the rule to the baseline too,
+# and add every archive file that ships now and did not ship then.
+: > "$WORK/assets-base.txt"
+if [ "$BASE" != "$EMPTY_TREE" ]; then
+  mkdir "$WORK/base"
+  git archive "$BASE" | tar -x -C "$WORK/base"
+  python3 -I scripts/shipped-assets.py "$WORK/base" --site "$SITE_URL" --tops "${PAGES[@]}" "${SHIP[@]}" | LC_ALL=C sort > "$WORK/assets-base.txt" \
+    || die "shipped-assets.py failed on the baseline"
+  rm -rf "$WORK/base"
+  LC_ALL=C comm -13 "$WORK/assets-base.txt" "$WORK/assets-shipped.txt" > "$WORK/newly-named.txt"
+  LC_ALL=C sort -u -o "$WORK/delta.txt" "$WORK/delta.txt" "$WORK/newly-named.txt"
+  echo "newly named archive files (ship now, did not at the baseline): $(wc -l < "$WORK/newly-named.txt" | tr -d ' ') (list: $WORK/newly-named.txt)"
+fi
 added=$(git diff --no-renames --name-only --diff-filter=A "$BASE" "$REV" | shipped | wc -l | tr -d ' ')
 removed=$(git diff --no-renames --name-only --diff-filter=D "$BASE" "$REV" | wc -l | tr -d ' ')
 echo "delta vs $BASE: $(wc -l < "$WORK/delta.txt" | tr -d ' ') shipped files added or modified ($added added), $removed removed from git"

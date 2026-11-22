@@ -73,6 +73,25 @@ change `CF_VERSION` only on purpose: run the dry run after a change of version.
   from the dist, so a moved file cannot ship silently. Only a file under `docs/assets/`, or one the hub does not
   list, can be excluded: the hub and its search index carry the title, the note and the whole text of every doc they
   list, so the script stops with `EXCLUDED_IN_HUB` for a listed doc.
+- **An archive file ships only if a shipped file names it.** Every file under `docs/assets/` stays in git, because
+  the quote check reads it. The dist keeps one only when a shipped file holds its exact path: a Markdown link or
+  image, an HTML attribute, a quoted string in a script or a JSON file, or the full path in prose. The path may be
+  relative to the file or start at the root. A folder name does not count. A `SNAPSHOT.txt` does not pull in the
+  files that it lists, and neither does an archive Markdown file, because `md.html` never renders one; a shipped
+  archive page in HTML or SVG does. The rule is `scripts/shipped-assets.py`, and its cases are
+  `python3 -I scripts/test-shipped-assets.py`.
+  - **To make an archive file reachable, link to it from a doc or a report,** then commit. Do not link to a folder:
+    the Worker serves no folder listing.
+  - **A page that builds an archive path in JavaScript is invisible to the rule.** Name the file or the folder in
+    `KEEP` in the script. After the first deploy of such a page, open it signed in and read the console for a `404`
+    under `/docs/assets/`.
+  - **A file that a doc names for the first time enters the delta on that day,** although its own commit is older.
+    The script applies the rule to the baseline too and adds each such file to the delta (`newly-named.txt`), so the
+    credential scan reads it. Check it against the reasons for a name exclusion before you deploy.
+  - **A link to an archive file that someone holds outside the repo** (in an issue or a message) answers `404` once
+    the file stops shipping. Search for such links before the first deploy with this rule.
+  - On a private corpus of 11,645 archive files, 564 shipped, and the dist fell from 16,936 files to 4,162
+    (2026-11-22, a dry run).
 - **Two size limits.** One file may be at most 25 MiB. One Worker version may hold 20,000 files on the free plan and
   100,000 on a paid plan; set `MAX_FILES` to yours.
 - **Archived captures are served inert.** A raw capture under `docs/assets/` keeps the origin's scripts. `site/_headers`
