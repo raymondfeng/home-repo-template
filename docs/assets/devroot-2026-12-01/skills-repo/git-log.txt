@@ -1,0 +1,40 @@
+a993cfc Stop Sapling resubmits from opening duplicate PRs
+c31e791 Support submitting PRs to a non-default base
+abf5068 Use a generic doc comment example in principle-minimal-comments
+2b62bd8 Strengthen principle-minimal-comments against surrounding style
+a69f2ef Order Impact before Changes in commit-msg
+0696091 Confirm stack before sl-stack-submit pushes
+4c60c60 Drop PR template HTML comments in submit
+fd54da0 Prefer feature over plumbing and user narration in commit-msg titles
+2d1e1a4 Require submit skills for opening PRs
+c392868 Ban Set as a commit-msg title verb
+147a251 Guard sl pr submit against commits outside the stack (#7)
+5099ee0 Add resolve-pr-feedback
+5d39590 Check PR description edits against a fresh read in submit
+ef8c28b Add Expo PR layout to commit-msg
+232c981 Ban possessives in commit-msg titles
+6b9ed34 Remove Sapling footer from PRs in submit skill
+27e47d0 Require commit-msg titles to describe whole change
+e62208d Lead commit-msg titles for fixes with Fix
+9744a4b Ban first person in commit-msg titles
+2bc0031 Raise the bar for comments in principle-minimal-comments
+1296a7b Add sapling skill, clarify resubmit instructions
+de74c82 Refuse comments on workarounds that read as ordinary code
+1bf46af Keep commit-cloud private
+c173cd9 Support change screenshots in the summary
+6ba9c56 Drop setup-vault from huntie/skills
+8f89c37 Harden React Native commit-msg formatting
+ccb2285 Keep squash private
+8e20be9 Align the public set
+1971cb6 Add setup-devroot
+a37e22e Separate React Native formatting notes in submit
+a11c36a Support partially approved stacks in land-stack
+05c642c Tweak guidance to avoid named branches under Sapling
+189ea83 Export setup-vault
+a4e4c05 List additional skills for export
+79b59e4 Remove materialize
+5d94c21 Remove rebase and conflicts
+f5a7755 Add disable-model-invocation to materialize
+5c81675 Add license metadata
+d0838cb Publish skills from devroot
+be4a88f Initial commit

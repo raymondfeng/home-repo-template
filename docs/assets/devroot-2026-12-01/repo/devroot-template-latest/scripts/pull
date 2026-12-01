@@ -1,0 +1,220 @@
+#!/usr/bin/env bash
+#
+# Sync a checkout's default branch with upstream and origin, staying where you are.
+#
+# Parks uncommitted work as a WIP commit on the current branch or stack,
+# rebases the default branch onto the base remote (upstream, else origin),
+# pushes it to origin when origin is a fork, and returns to the branch or
+# commit it started on. The default branch ends level with both remotes,
+# which is the state scripts/checkout --new starts a task branch from. On a
+# repo of your own with no upstream, commits on the default branch are kept
+# and rebased onto origin; a conflict stops that rebase in place. When
+# commit-cloud is set up (a .commit-cloud/ clone at the root), a Sapling
+# checkout also restores the draft stacks other machines backed up with
+# scripts/commit-cloud.
+#
+# Exit codes: 0 level, 1 error, 2 usage; 3 means something needs a human.
+
+set -euo pipefail
+
+ROOT=$(cd "$(dirname "$0")/.." && pwd -P)
+
+case "${1:-}" in
+  -h | --help)
+    printf '%s\n' \
+      'Usage: scripts/pull [<checkout>]' \
+      '' \
+      'Parks uncommitted work as a "WIP <date>" commit where it is, rebases the' \
+      'default branch onto upstream (or origin when there is no upstream), pushes' \
+      'it to origin when origin is a fork, and returns to the branch or commit it' \
+      'started on. On a repo of your own with no upstream, commits on the' \
+      'default branch are kept and rebased onto origin, and a conflict stops the' \
+      'rebase in place for you to resolve.' \
+      'In a Sapling checkout (devroot.vcs=sapling), work on a detached stack is' \
+      'parked with sl commit, which keeps it visible. When commit-cloud is set up,' \
+      'the draft stacks other machines backed up with scripts/commit-cloud are' \
+      'restored.' \
+      '' \
+      '  <checkout>   Path to the checkout, relative to the root or absolute.' \
+      '               Defaults to the checkout containing the current directory.' \
+      '' \
+      'Exits 0 level, 1 error, 2 usage; 3 when the rebase or the push is not clean,' \
+      'or a rebase is already in progress.'
+    exit 0
+    ;;
+  -*)
+    echo "pull: unknown option '$1'" >&2
+    exit 2
+    ;;
+esac
+
+if [ $# -gt 1 ]; then
+  echo "pull: expected at most one checkout" >&2
+  exit 2
+fi
+
+if [ $# -eq 1 ]; then
+  case "$1" in
+    /*) dir="${1%/}" ;;
+    *) dir="$ROOT/${1%/}" ;;
+  esac
+  # A gclient workspace nests the checkout one level down, beside its
+  # bookkeeping, so <dir>/<name> resolves to <dir>/*/<name> when nothing sits
+  # at the top.
+  if [ ! -d "$dir/.git" ]; then
+    for nested in "${dir%/*}"/*/"${dir##*/}"; do
+      [ -d "$nested/.git" ] && [ ! -d "${nested%/*}/.git" ] || continue
+      dir="$nested"
+      break
+    done
+  fi
+  [ -d "$dir/.git" ] || {
+    echo "pull: $1 is not a git checkout" >&2
+    exit 1
+  }
+else
+  dir=$(git rev-parse --show-toplevel 2> /dev/null || true)
+  [ -n "$dir" ] && [ "$dir" != "$ROOT" ] || {
+    echo "pull: run inside a checkout, or pass its path" >&2
+    exit 2
+  }
+fi
+
+say() { printf '  %s\n' "$*"; }
+
+rebase_in_progress() {
+  local git_dir
+  git_dir=$(git -C "$dir" rev-parse --absolute-git-dir)
+  [ -d "$git_dir/rebase-merge" ] || [ -d "$git_dir/rebase-apply" ]
+}
+
+# Whether origin is the user's own repo, where the default branch takes
+# commits directly.
+origin_is_mine() {
+  command -v gh > /dev/null 2>&1 || return 1
+  local me
+  me=$(gh api user --jq .login 2> /dev/null) || return 1
+  case "$(git -C "$dir" remote get-url origin)" in
+    *[:/]"$me"/*) return 0 ;;
+  esac
+  return 1
+}
+
+# Parking uncommitted work mid-rebase commits the conflict markers.
+if rebase_in_progress; then
+  echo "pull: a rebase is in progress in ${dir#$ROOT/} — finish it with git rebase --continue or --abort, then rerun" >&2
+  exit 3
+fi
+
+printf 'devroot: %s\n' "$ROOT"
+say "checkout ${dir#$ROOT/}"
+
+base_remote=origin
+if git -C "$dir" remote get-url upstream > /dev/null 2>&1; then
+  base_remote=upstream
+fi
+pre_tip=$(git -C "$dir" rev-parse --quiet --verify "refs/remotes/$base_remote/HEAD^{commit}" 2> /dev/null || true)
+say "fetch    $base_remote"
+git -C "$dir" fetch --quiet "$base_remote"
+git -C "$dir" remote set-head "$base_remote" --auto > /dev/null 2>&1 || true
+base=$(git -C "$dir" symbolic-ref --quiet --short "refs/remotes/$base_remote/HEAD" 2> /dev/null || true)
+base="${base#"$base_remote/"}"
+[ -n "$base" ] || {
+  echo "pull: cannot tell the default branch of $base_remote" >&2
+  exit 1
+}
+pre_local_tip=$(git -C "$dir" rev-parse --quiet --verify "refs/heads/$base^{commit}" 2> /dev/null || true)
+
+if [ -n "$(git -C "$dir" status --porcelain)" ]; then
+  branch=$(git -C "$dir" symbolic-ref --quiet --short HEAD || true)
+  msg="WIP $(date '+%Y-%m-%d %H:%M')"
+  if [ -z "$branch" ] && [ "$(git -C "$dir" config --get devroot.vcs || true)" = "sapling" ]; then
+    # From inside the checkout: see ensure_sl_config in scripts/checkout.
+    say "park     uncommitted work on the detached stack as \"$msg\""
+    (cd "$dir" && sl commit --addremove --quiet -m "$msg")
+  else
+    [ -n "$branch" ] || {
+      echo "pull: uncommitted work on a detached HEAD — commit or stash it by hand first" >&2
+      exit 3
+    }
+    git -C "$dir" add -A
+    # See park_wip in scripts/checkout: a stale index after an sl amend.
+    if ! git -C "$dir" diff --cached --quiet; then
+      say "park     uncommitted work on $branch as \"$msg\""
+      git -C "$dir" commit --quiet --no-verify -m "$msg"
+    fi
+  fi
+fi
+
+if [ "$(git -C "$dir" config --get devroot.vcs || true)" = "sapling" ] && [ -d "$ROOT/.commit-cloud/.git" ]; then
+  say "restore  draft stacks from commit-cloud"
+  "$ROOT/scripts/commit-cloud" restore "$dir" | sed -n 's/^  /    /p' \
+    || say "note     restore did not finish — rerun scripts/commit-cloud restore"
+fi
+
+# Where to return to, after any WIP commit: a branch, else the exact commit.
+start_branch=$(git -C "$dir" symbolic-ref --quiet --short HEAD || true)
+start_commit=$(git -C "$dir" rev-parse HEAD)
+
+# Returns to the starting point and reports the default branch's state.
+finish() {
+  if [ "$start_branch" = "$base" ]; then
+    :
+  elif [ -z "$start_branch" ] && { [ "$start_commit" = "$pre_tip" ] || [ "$start_commit" = "$pre_local_tip" ]; }; then
+    say "stay     on $base, where HEAD sat"
+  elif [ -n "$start_branch" ]; then
+    say "switch   back to $start_branch"
+    git -C "$dir" checkout --quiet "$start_branch"
+  else
+    say "switch   back to ${start_commit:0:12}"
+    git -C "$dir" checkout --quiet --detach "$start_commit"
+  fi
+  say "ok       $1"
+  [ ! -x "$ROOT/scripts/sync-project-skills" ] || "$ROOT/scripts/sync-project-skills"
+}
+
+if git -C "$dir" show-ref --verify --quiet "refs/heads/$base"; then
+  say "switch   $base"
+  git -C "$dir" checkout --quiet "$base"
+  say "rebase   $base onto $base_remote/$base"
+  if ! out=$(git -C "$dir" rebase --quiet "$base_remote/$base" 2>&1); then
+    if ! rebase_in_progress; then
+      printf '%s\n' "$out" >&2
+      echo "pull: $base did not rebase onto $base_remote/$base" >&2
+      exit 1
+    fi
+    echo "pull: $base stopped rebasing onto $base_remote/$base at a conflict in:" >&2
+    git -C "$dir" diff --name-only --diff-filter=U | sed 's/^/  /' >&2
+    echo "pull: resolve it, git rebase --continue, then rerun" >&2
+    if [ -n "$start_branch" ] && [ "$start_branch" != "$base" ]; then
+      echo "pull: you started on $start_branch; git switch $start_branch once it is done" >&2
+    fi
+    exit 3
+  fi
+else
+  say "branch   $base (tracking $base_remote/$base)"
+  git -C "$dir" checkout --quiet -b "$base" --track "$base_remote/$base"
+fi
+
+# With no upstream, origin is the base remote and there is nothing to push. On
+# a shared repo a local commit on the default branch is never pushed to the
+# canonical repo; on a repo of your own the default branch takes commits.
+if [ "$base_remote" = origin ]; then
+  ahead=$(git -C "$dir" rev-list --count "origin/$base..$base")
+  if [ "$ahead" -eq 0 ]; then
+    finish "$base level with origin/$base"
+  elif origin_is_mine; then
+    finish "$base on origin/$base, $ahead local commit(s) ahead"
+  else
+    echo "pull: $base has commits origin/$base lacks — move them to a task branch by hand" >&2
+    exit 3
+  fi
+  exit 0
+fi
+
+say "push     $base -> origin/$base"
+if ! git -C "$dir" push --quiet origin "$base" > /dev/null 2>&1; then
+  echo "pull: origin/$base did not fast-forward — push it by hand" >&2
+  exit 3
+fi
+finish "$base level with $base_remote/$base and origin/$base"

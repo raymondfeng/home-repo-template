@@ -1,0 +1,205 @@
+#!/usr/bin/env bash
+#
+# Create a devroot workspace from the devroot template, with the public skills installed and an initial commit.
+#
+# The template is fetched from the public repo through gh at its latest
+# commit touching the template, and that commit's sha is written to
+# .devroot-version, which update-devroot later reads; --template takes a
+# local copy instead and writes none. Skills come from the public skills
+# repos, the personal set, the vendored pstack principles and the template
+# repo's own setup-vault and update-devroot, through
+# `npx skills`, installed for two agents so that the copies land under
+# .agents/skills with links from .claude/skills, the layout the workspace's
+# own scripts keep. The workspace's own setup then runs for the GitHub user
+# given, whose dotfiles and vault repos it brings in when they exist.
+#
+# Exit codes: 0 ready, 1 error, 2 usage; 3 when setup left something for a
+# human, such as a dotfiles or vault repo it could not clone.
+
+set -euo pipefail
+
+TEMPLATE_REPO="huntie/setup-devroot"
+TEMPLATE_DIR="devroot-template-latest"
+SKILLS_REPOS=("huntie/skills" "huntie/skills-pstack-vendored" "$TEMPLATE_REPO")
+
+DIR=""
+USER_OWNER=""
+TEMPLATE=""
+DRY=0
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --user)
+      case "${2:-}" in
+        '' | */* | -*)
+          echo "install.sh: --user needs a GitHub user or org" >&2
+          exit 2
+          ;;
+      esac
+      USER_OWNER="$2"
+      shift
+      ;;
+    --template)
+      [ $# -ge 2 ] || {
+        echo "install.sh: --template needs a directory" >&2
+        exit 2
+      }
+      TEMPLATE="$2"
+      shift
+      ;;
+    --dry-run | -n) DRY=1 ;;
+    -h | --help)
+      printf '%s\n' \
+        'Usage: install.sh <dir> --user <owner> [--template <path>] [--dry-run]' \
+        '' \
+        'Creates a devroot workspace at <dir>, which must be new or empty: the' \
+        "$TEMPLATE_DIR/ files from $TEMPLATE_REPO at its latest commit, recorded in" \
+        ".devroot-version, then every skill from ${SKILLS_REPOS[0]}," \
+        "${SKILLS_REPOS[1]} and ${SKILLS_REPOS[2]} installed with" \
+        'npx skills, then an initial commit, then the workspace'\''s own scripts/setup.' \
+        'Needs git, gh signed in, and npx.' \
+        '' \
+        '  --user         GitHub user or org whose dotfiles and vault repos setup' \
+        '                 brings in, <owner>/dotfiles and <owner>/vault, when they' \
+        '                 exist; a missing one is a note from setup, not an error.' \
+        '  --template     Copy the workspace files from this local directory instead' \
+        '                 of fetching them; no .devroot-version is written.' \
+        '  --dry-run      Report planned steps without touching anything.' \
+        '' \
+        'Exits 0 ready, 1 error, 2 usage; 3 when setup left something for a human.'
+      exit 0
+      ;;
+    -*)
+      echo "install.sh: unknown option '$1'" >&2
+      exit 2
+      ;;
+    *)
+      [ -z "$DIR" ] || {
+        echo "install.sh: expected one directory, got '$DIR' and '$1'" >&2
+        exit 2
+      }
+      DIR="$1"
+      ;;
+  esac
+  shift
+done
+
+[ -n "$DIR" ] || {
+  echo "install.sh: expected the directory to create, such as ~/devroot" >&2
+  exit 2
+}
+[ -n "$USER_OWNER" ] || {
+  echo "install.sh: --user <owner> names whose dotfiles and vault repos to bring in" >&2
+  exit 2
+}
+
+say() { printf '  %s\n' "$*"; }
+
+run() {
+  if [ "$DRY" -eq 1 ]; then
+    printf '  [dry-run] %s\n' "$*"
+  else
+    "$@"
+  fi
+}
+
+for tool in git npx; do
+  command -v "$tool" > /dev/null || {
+    echo "install.sh: needs $tool" >&2
+    exit 1
+  }
+done
+if [ -z "$TEMPLATE" ]; then
+  command -v gh > /dev/null && gh auth status > /dev/null 2>&1 || {
+    echo "install.sh: needs gh, signed in (gh auth login), to fetch the template" >&2
+    exit 1
+  }
+else
+  [ -f "$TEMPLATE/AGENTS.md" ] && [ -d "$TEMPLATE/scripts" ] || {
+    echo "install.sh: $TEMPLATE is not a devroot template (no AGENTS.md and scripts/)" >&2
+    exit 1
+  }
+fi
+
+case "$DIR" in
+  "~"/*) DIR="$HOME/${DIR#"~"/}" ;;
+esac
+if [ -e "$DIR" ] && [ -n "$(ls -A "$DIR" 2> /dev/null)" ]; then
+  echo "install.sh: $DIR exists and is not empty" >&2
+  exit 1
+fi
+
+printf 'devroot: %s\n' "$DIR"
+
+# #region the workspace files
+
+if [ -n "$TEMPLATE" ]; then
+  say "copy     $TEMPLATE -> $DIR"
+  run mkdir -p "$DIR"
+  run cp -R "$TEMPLATE/." "$DIR/"
+else
+  # The latest commit touching the template, not HEAD, so the version only
+  # moves when the template does.
+  version=$(gh api "repos/$TEMPLATE_REPO/commits?path=$TEMPLATE_DIR&per_page=1" --jq '.[0].sha')
+  [ -n "$version" ] || {
+    echo "install.sh: could not resolve the latest $TEMPLATE_DIR commit on $TEMPLATE_REPO" >&2
+    exit 1
+  }
+  say "fetch    $TEMPLATE_REPO/$TEMPLATE_DIR@${version:0:7} -> $DIR"
+  if [ "$DRY" -eq 0 ]; then
+    tmp=$(mktemp -d)
+    trap 'rm -rf "$tmp"' EXIT
+    gh api "repos/$TEMPLATE_REPO/tarball/$version" > "$tmp/template.tar.gz"
+    tar -xzf "$tmp/template.tar.gz" -C "$tmp"
+    src=$(find "$tmp" -mindepth 2 -maxdepth 2 -type d -name "$TEMPLATE_DIR" | head -1)
+    [ -n "$src" ] || {
+      echo "install.sh: $TEMPLATE_REPO has no $TEMPLATE_DIR/ directory" >&2
+      exit 1
+    }
+    mkdir -p "$DIR"
+    cp -R "$src/." "$DIR/"
+    printf '%s\n' "$version" > "$DIR/.devroot-version"
+  fi
+  say "write    .devroot-version"
+fi
+
+say "init     git repository on main"
+run git -C "$DIR" init -q -b main
+
+# #endregion
+# #region skills
+
+# From inside the workspace, so the install is project-level there.
+for repo in "${SKILLS_REPOS[@]}"; do
+  say "install  $repo skills -> .agents/skills, .claude/skills"
+  if [ "$DRY" -eq 1 ]; then
+    say "[dry-run] npx -y skills add $repo --skill '*' --agent claude-code codex -y"
+  else
+    (cd "$DIR" && npx -y skills add "$repo" --skill '*' --agent claude-code codex -y > /dev/null)
+  fi
+done
+
+# #endregion
+# #region the initial commit
+
+say "commit   Initialize devroot"
+run git -C "$DIR" add -A
+run git -C "$DIR" commit -q -m "Initialize devroot"
+
+# #endregion
+# #region the workspace's own setup
+
+# Exit 3, a checkout setup could not clone, passes through as this script's.
+printf '\n'
+status=0
+if [ "$DRY" -eq 1 ]; then
+  say "[dry-run] scripts/setup --user $USER_OWNER"
+else
+  "$DIR/scripts/setup" --user "$USER_OWNER" || status=$?
+  [ "$status" -eq 0 ] || [ "$status" -eq 3 ] || exit "$status"
+fi
+
+# #endregion
+
+[ "$DRY" -eq 1 ] || say "ok       $DIR"
+exit "$status"
