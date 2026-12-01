@@ -31,7 +31,7 @@ value, or two modes at once (`--scan --check`) is a usage error, exit 2.
 The script reads the upstream archive in memory and writes only regular files from the one folder it names. A
 symlink in the archive is followed only when its target is inside the same archive. It needs Python 3 and network
 access to github.com, and nothing else."""
-import contextlib, io, json, pathlib, posixpath, re, sys, tarfile, unicodedata, urllib.request
+import contextlib, io, json, pathlib, posixpath, re, subprocess, sys, tarfile, tempfile, unicodedata, urllib.request
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 # name: the folder under .agents/skills/ · repo: owner/name on GitHub · path: the skill's folder in that repo ·
@@ -72,7 +72,7 @@ FLAG = re.compile("\U0001f3f4[\U000e0030-\U000e0039\U000e0061-\U000e007a]{1,6}\U
 # CJK unified ideographs (URO and extensions A to I), by code point: an ideographic variation sequence follows one.
 CJK = ((0x3400, 0x4DBF), (0x4E00, 0x9FFF), (0x20000, 0x2A6DF), (0x2A700, 0x2EE5F), (0x30000, 0x323AF))
 
-BINARY = (".woff2", ".woff", ".ttf", ".otf", ".mp3", ".wav", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico",
+BINARY = (".pyc", ".woff2", ".woff", ".ttf", ".otf", ".mp3", ".wav", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico",
           ".pdf", ".mp4", ".webm", ".zip")
 
 
@@ -140,16 +140,29 @@ def show(rel, data, hits, limit=20, width=160):
     return out
 
 
-def scan():
-    """Search every file of every skill in .agents/skills/. True when none holds a hidden character."""
-    base = ROOT / ".agents" / "skills"
-    files = [p for p in sorted(base.rglob("*")) if p.is_file() and not p.is_symlink()]
+def skill_files(root):
+    """Every file of every skill under root/.agents/skills/ that git does not ignore: the tracked ones and the new ones.
+    A cache that running a skill leaves behind (__pycache__/, say) is ignored, so it is not read. Outside a git
+    checkout, every file but those under __pycache__/."""
+    r = subprocess.run(["git", "-C", str(root), "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--",
+                        ".agents/skills"], capture_output=True)
+    if r.returncode == 0:
+        found = [root / n.decode() for n in sorted(set(r.stdout.split(b"\0"))) if n]
+    else:
+        found = [p for p in sorted((root / ".agents" / "skills").rglob("*")) if "__pycache__" not in p.parts]
+    return [p for p in found if p.is_file() and not p.is_symlink()]
+
+
+def scan(root=ROOT):
+    """Search every file of every skill in .agents/skills/ that git does not ignore. True when none holds a hidden
+    character."""
+    files = skill_files(root)
     total = 0
     for p in files:
         data = p.read_bytes()
         hits = hidden(data, p.name)
         total += len(hits)
-        for line in show(p.relative_to(ROOT).as_posix(), data, hits):
+        for line in show(p.relative_to(root).as_posix(), data, hits):
             print(line)
     print(f"scanned {len(files)} files, {total} hidden characters")
     return not total
@@ -215,12 +228,27 @@ def selftest():
     if shown != ["HIDDEN: x.md:2:3 U+202E", "    ab<U+202E>cd<U+200B>ef", "HIDDEN: x.md:2:6 U+200B"]:
         wrong += 1
         print(f"selftest wrong: the printed form is {shown!r}")
-    real = [p for p in (ROOT / ".agents" / "skills").rglob("*") if p.is_file() and not p.is_symlink()
-            and hidden(p.read_bytes(), p.name)]
+    real = [p for p in skill_files(ROOT) if hidden(p.read_bytes(), p.name)]
     if real:
         wrong += 1
         print(f"selftest wrong: the copied skills here must scan clean, but {real[0]} has a hit")
-    print(f"selftest: {len(cases) + 4 + 9 + 1 + 1 + 2} cases, {wrong} wrong")
+    with tempfile.TemporaryDirectory() as tmp:          # an ignored cache is skipped; a new file that is not is read
+        root = pathlib.Path(tmp)
+        subprocess.run(["git", "init", "-q", str(root)], check=True)
+        (root / ".gitignore").write_text(".cache/\n")
+        cache = root / ".agents" / "skills" / "s" / ".cache"
+        cache.mkdir(parents=True)
+        (cache / "state.txt").write_bytes(b"\xff\xfe not text")
+        (root / ".agents" / "skills" / "s" / "SKILL.md").write_text("ok\n")
+        with contextlib.redirect_stdout(io.StringIO()):
+            clean = scan(root)
+        (root / ".agents" / "skills" / "s" / "new.md").write_text("say \u202e this\n")
+        with contextlib.redirect_stdout(io.StringIO()):
+            planted = scan(root)
+        if (clean, planted) != (True, False):
+            wrong += 1
+            print(f"selftest wrong: scan of an ignored cache and a new planted file gave {(clean, planted)}")
+    print(f"selftest: {len(cases) + 4 + 9 + 1 + 1 + 3} cases, {wrong} wrong")
     return not wrong
 
 

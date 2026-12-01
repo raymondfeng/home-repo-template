@@ -191,7 +191,7 @@ gap is what an owner's `base` line closes.
 ## The build
 
 Version 1, `scripts/update-template.py`, was built on 2026-12-01 after the reopened design had an independent
-engineering review, and fixed after a second review of the code (Codex). Its `--selftest` runs 54 cases on throwaway
+engineering review, and fixed after a second review of the code (Codex). Its `--selftest` runs 55 cases on throwaway
 repositories, in a temporary path with a space: a clean update (merge, take, add,
 removal, owner files untouched), a conflict through `--continue`, `--abort`, a hand-copied file, binary files, links,
 modes, deletions, a `skip` line, a hidden character, a checkout that moved, a version file it cannot read, a template

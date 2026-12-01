@@ -703,6 +703,9 @@ def run(argv):
         top = git("rev-parse", "--show-toplevel", ok=(0, 128))
         if not top or Path(top).resolve() != Path.cwd().resolve():
             raise Stop("usage", "run this from the root of the copy")
+        if Path.cwd().resolve().parts[-2:] == ("template-update", "worktree"):
+            common = Path(git("rev-parse", "--git-common-dir")).resolve()
+            raise Stop("usage", f"this is the staging worktree; run the updater from the copy's root, {common.parent}")
         lock = git_path("template-update.lock")
         try:
             fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
@@ -836,6 +839,10 @@ def selftest():
                                                     "<<<<<<<" in Path("AGENTS.md").read_text()), (True, False))
         check("conflict: apply refused", quiet(["--apply"]), "blocked")
         check("conflict: continue before fix", quiet(["--continue"]), "blocked")
+        os.chdir(wt)
+        check("conflict: run from the staging worktree", (quiet(["--continue"]), "copy's root" in out[-1]),
+              ("usage", True))
+        os.chdir(c)
         (wt / "AGENTS.md").write_text(lines.replace("line 5\n", "line 5 both\n"))
         check("conflict: continue after fix", quiet(["--continue"]), "staged")
         check("conflict: apply", quiet(["--apply"]), "applied")
