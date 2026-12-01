@@ -1,0 +1,29 @@
+# devroot
+
+> devroot is one workspace for you and your agents: a personal, private megarepo that holds every checkout, skill and plan, so an agent session started at its root can work across all of them. It is a starter layout of files and Git, MIT licensed, installed by a coding agent from a public guide.
+
+The four ideas:
+
+- **One workspace**: Every repo is a folder under `projects/`, each with its own source control. A session rooted at the devroot can run a single task across several repos.
+- **Shared memory**: `vault/` is a separate private repo of plans and notes in plain Markdown, written on purpose through `/plan` and `/reflect`, committed and pushed on every write so each machine reads the same files.
+- **Portable**: Skills, scripts and config are committed. A fresh clone works in place on a new Mac, a dev server or a cloud agent, with no install step for skills.
+- **Workflow built in**: An opinionated dev loop of plan, commit, verify, submit, with stacked changes on Git or Sapling. `/autopilot` commits and pushes continuously for projects without formal PRs.
+
+To install, a coding agent follows the install guide below. It asks where the devroot goes, fetches the template, installs the skills, writes the first commit and runs the workspace setup script. The install writes into a new, empty directory and has a `--dry-run` mode.
+
+## Docs
+
+- [Install guide](https://raw.githubusercontent.com/huntie/setup-devroot/main/INSTALL.md): Steps for a coding agent to create a devroot for its user
+- [Overview](https://raw.githubusercontent.com/huntie/setup-devroot/main/README.md): What devroot is, its principles and the folder layout
+- [Workspace README](https://raw.githubusercontent.com/huntie/setup-devroot/main/devroot-template-latest/README.md): How to use a devroot once installed: the vault, the workflow, scripts and skills
+- [Workspace AGENTS.md](https://raw.githubusercontent.com/huntie/setup-devroot/main/devroot-template-latest/AGENTS.md): The working guide agent sessions follow inside a devroot
+
+## Source
+
+- [huntie/setup-devroot](https://github.com/huntie/setup-devroot): The install guide, install script and workspace template
+- [huntie/skills](https://github.com/huntie/skills): The skills installed by default, such as `/plan`, `/reflect`, `/submit` and `/autopilot`
+- [huntie/skills-pstack-vendored](https://github.com/huntie/skills-pstack-vendored): Engineering principle skills copied from pstack, installed by default
+
+## Optional
+
+- [Rebuilding Meta's Dev Stack Out of Meta](https://www.youtube.com/live/zazUsINu9AQ?t=613): A talk by Alex Hunt, the author, on the ideas behind devroot

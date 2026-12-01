@@ -1,0 +1,160 @@
+devroot: One workspace for you and your agents
+GitHub
+26 stars
+Follow @huntie
+~/
+devroot
+One workspace for you and your agents.
+Create a personal, private megarepo that holds every checkout, skill and plan, so your agent can work across all of them.
+$ tree ~/devrootdevroot/
+projects/
+project checkouts
+scratch/
+throwaway checkouts
+scripts/
+the dev CLI
+skills/
+agent skills
+vault/
+plans + memory
+dotfiles/
+machine setup
+AGENTS.md
+how to ↗
+Your one workspace, on every machine.
+Ask your agent
+>
+Set up my devroot.
+Follow https://raw.githubusercontent.com/huntie/setup-devroot/main/INSTALL.md
+Copy
+@huntie
+devroot came about by wanting to rebuild the parts of Meta's workflow that I missed. One monorepo for everything, and an identical environment across machines.Alex Hunt
+The main ideas
+projects/
+One workspace, end-to-end tasks
+Every repo is a folder under one root. Start a session there and a single task can span them all.
+● 
+Opened 4 PRs across 3 repos
+  ├ 
+react/react#38167
+  ├ 
+react/react-native-devtools-frontend#289
+  ├ 
+react/react-native-devtools-frontend#290
+  └ 
+react/react-native#59886
+Agents have no trouble traversing one huge codebase. Never think about which repo you're in again.
+vault/
+Shared memory
+A private mount of plans and notes, written deliberately and synced as you go. Every machine reads the same files.
+devroot/
+└ 
+vault/
+  ├ 
+memory/
+  │ └ 
+expo/formatting.md
+  ├ 
+plans/
+  ├ 
+index.md
+  └ 
+USER.md
+● 
+Skill(reflect)
+  Where should the oxfmt note live?
+  ❯ 
+1. Vault overlay (Recommended) ✔
+memory/expo/formatting.md
+    2. Upstream expo CLAUDE.md
+Your agent's memory is yours. Plain Markdown in a repo you own.
+skills/
+Everything is portable
+Just files and Git. Skills, scripts and config are committed. A fresh clone works in place on a new Mac, dev server, or cloud agent.
+> 
+/re
+❯ 
+/reflect                     
+huntie/skills
+  /review-3p-skill             
+huntie/skills
+  /vercel-react-best-practices 
+vercel-labs/agent-skills
+  /expo:expo-review            
+projects/expo
+scripts/
+Workflow built in
+Work in stacks, inspired by Meta's source control. An opinionated dev loop on Git or Sapling: plan, commit, verify, submit. Or let /autopilot ship continuously.
+> 
+rebase RN #59972, address review, add a screenshot
+● 
+Bash(dev checkout react/react-native#59972)
+● 
+Bash(dev pull)
+● 
+Bash(dev gh-upload after.png)
+  └ 
+image link added to the PR description
+Workflows
+devroot (Workspace)
+Explorer
+devroot
+scripts/
+skills/
+vault/
+AGENTS.md
+dotfiles
+expo
+react-native
+send-it
+Source Control
+devroot
+main
+expo
+3
+observe-targets
+react-native
+1
+text-scale
+send-it
+main
+metro.config
+metro.config.js
+send-it
+metro.config.js
+expo · apps/bare-expo
+metro.config.js
+react-native · packages/rn-tester
+Your Editor
+Open devroot.code-workspace in VS Code or Cursor: one window across every checkout.
+Workspaces
+devroot
+mac-mini-01
+Expo: report fetch, image, asset to DevTools
+Self-Hosted Worker
+8m
+RN #60239: redirects in Network panel
+Self-Hosted Worker
+1h
+devroot
+mac-mini-02
+Upgrade Expo to RN 0.89.0-rc.2
+Self-Hosted Worker
+3h
+RN CI: split Android + iOS workflows
+Self-Hosted Worker
+6h
+Cloud Agents
+Use devroot on cloud runners or your own machine fleet. Each chat opens in the same workspace, skills and vault included.
+huntie
+2w ago
+ @huntie-bot
+ Action all feedback, then stack plan 89 on top.
+👍 1
+huntie-bot
+force-pushed
+Bots
+Give a bot its own devroot and it works the way you do.
+© 2026 Alex Hunt
+MIT licensed
+

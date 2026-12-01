@@ -1,0 +1,50 @@
+0891376 Update public README
+1184010 Simplify public README
+2f15025 Split git and Sapling guidance into separate sections
+a9acc01 Refuse rewrites of open PR head in sl-stack-submit
+d432539 Stop Sapling resubmits from opening duplicate PRs
+b047885 Add rule against unasked git worktrees
+50a0acf Drop stale claim that sl cannot see git worktrees
+20a3e0a Accept global user.email as own author in sl-stack-submit
+313108d Refuse checkout --new in Sapling checkouts of shared repos
+b7640ed Rename huntiestack to setup-devroot
+98858c2 Stop gh-upload falling back to a release
+5f88c57 Remove skills.sh page grouping
+1588711 Update README
+d0000d7 Update README
+f8d90c3 Update README
+1119cf0 Update README
+c968b98 Update README
+f9b7440 Update README
+2984290 Update README
+c13345c Put the install prompt on two lines in the README
+34aa90e Remove the npm package source after its final release
+2447918 Keep `npx huntiestack` as a pointer to the install prompt
+a50c8f5 Rename huntiestack to setup-devroot
+e16ae18 Rename huntiestack to devroot, in the setup-devroot repo
+fd9d688 Replace the setup skill and npm package with an agent install guide
+bceaa53 Stop gh-upload falling back to a release
+9a7e32a Accept any pr<number> head in sl-stack-submit
+6b95e3f Support submitting PRs to a non-default base
+5538c60 Write project skill shims to .agents/skills and run from setup
+fcce0e4 Add sync-project-skills for checkout skills in root sessions
+00ab194 Support local default branch commits in pull on own repos
+38bc54c Confirm stack before sl-stack-submit pushes
+42d910a Update user facing README
+3e42242 Update README.md
+e834fcf Update README.md
+6756049 Update README.md
+56abfc0 Update README.md
+8c967d2 Update README.md
+699ecdf Update README.md
+ace7516 Update README.md
+ba3b381 Bump installer package to 0.1.1
+d09c0af Show help box after install
+5c21f36 Match npm package description to repo tagline
+f96bef8 Add npx huntiestack uninstall
+3dd2d56 Publish npm package from GitHub Actions on main
+8b61353 Add npx huntiestack installer package
+89b32e3 Update README.md
+2881b4c Update README.md
+892e564 Update README.md
+a7bdc79 Update README.md

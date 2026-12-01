@@ -2,5 +2,9 @@
  {
   "name": "check-example-quotes",
   "args": "--doc docs/landscape/example-source-read-2026-01-01.md --archive docs/assets/example-source-2026-01-01"
+ },
+ {
+  "name": "check-devroot-quotes",
+  "args": "--doc docs/landscape/devroot-read-2026-12-01.md --archive docs/assets/devroot-2026-12-01 --markdown"
  }
 ]

@@ -1,0 +1,23 @@
+devroot (https://devroot.sh/) and its source repo huntie/setup-devroot, captured 2026-12-01.
+
+- site/index.html: https://devroot.sh/ fetched with curl -sL; byte-identical body. The page is server-rendered Next.js, so a plain fetch holds the text.
+- site/index.txt: text of site/index.html, extracted with Python html.parser (script and style dropped).
+- site/llms.txt: https://devroot.sh/llms.txt fetched with curl -sL. /index.md answers 404; Accept: text/markdown returns the same HTML.
+- repo/: files from git clone --depth 50 https://github.com/huntie/setup-devroot.git at 0891376961fc362d7957c6577d22214065ca29f8, copied byte-identical. git-log.txt is git log --oneline -50. repo-meta.json is gh api repos/huntie/setup-devroot.
+
+Licence: MIT (repo/LICENSE.txt). Nothing forbids keeping the capture.
+
+sha256:
+bc1bf1f05391195cce9fe73bd6e57a8a225d8a00232eac21a5b46f7afb8478f2  ./repo/devroot-template-latest/AGENTS.md
+db066477eab25a039f5957ca7f63a7273589114cf1ce83bde770fd4328dcf201  ./repo/devroot-template-latest/README.md
+dc15fe203a219151b55dc31e57ee586281c18bf2d0bfda0d6f5b4ef55cfc4159  ./repo/git-log.txt
+835e08f1e0e0563ff8b95ed0133e06e360d91268322561905940df4dcafc99db  ./repo/INSTALL.md
+1dd73cd40399cf8eb5ac7635636d2d3ebb4a1b04773378a6ad10ac8982a08c35  ./repo/LICENSE.txt
+8ecc18476864be657d86c8d18f478fed35f94b86c9577baa2af21b960c57f121  ./repo/README.md
+103ab91b76cfe10b9d1a1ec99c734708f80e2f5dc53296d62503d218744b533c  ./repo/repo-meta.json
+ed9d8a13b8fec2be5fcd196a58b9762069f55593109471fe3b8f11eeeb894a8a  ./repo/skills/setup-vault/SKILL.md
+0b8a081edbc1dfd72e142bb3ab899d9c3b7c7628d5e3f7b2d2ed4a2b205d8276  ./repo/skills/setup-vault/templates/COMMITTING_POLICY.md
+c857001ea4d4173ee4673a8caf33aa2769cc978775ca1ec7ed04fd2e95560133  ./repo/skills/update-devroot/SKILL.md
+b3e0d166cb6605414444090424756f4c40096df42d5ecd0b48d42c17d073fee2  ./site/index.html
+1ec33106ab9564f78e3f7e2a13b6920d0d1bb39ba6a0964d3ffe103b7fef5b09  ./site/index.txt
+93aba7b314e731a0a7249fdbfba4c8a7b6410a1f7af1c65eaab7f3409df0892a  ./site/llms.txt
