@@ -16,9 +16,12 @@ proposal.
 2. **Write the sync doc.** If a doc for the same day and thread exists (`ls docs/syncs/*<date>*`), add a section to
    it. Otherwise write `docs/syncs/<who>-sync-<topic>-<date>.md`. Lead with the decisions. Then the quotes, the open
    questions, and the todos with one owner each. Leave out any personal section the person asked to exclude, and say
-   in the provenance line that you excluded it. Never invent a number: write `**[FILL]**`.
-3. **Sweep the session** for every table, frame and one-line statement it produced, and check that each one is in the
-   doc word for word.
+   in the provenance line that you excluded it. Never invent a number: write `**[FILL]**`. If the source holds no
+   decision, no todo and nothing that passes the test in step 3, write no doc. Say so in the reply, and name the
+   source and its date.
+3. **Sweep the session** for every table, frame and one-line statement it produced. Keep one only if you can say in
+   one sentence which decision or which later task it changes. Check that each kept one is in the doc word for word.
+   Name each dropped one in the reply, with the reason. Dropping most of a session is the expected outcome.
 4. **Todos into issues.** List each todo with the repo it belongs to (`AGENTS.md` → Other Repos), and offer to file
    them. File them when the owner says so.
 5. **Rulings and proposals.** Record a change that was asked for in words as a ruling, with a number and the words.

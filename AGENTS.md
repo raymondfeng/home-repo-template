@@ -58,7 +58,9 @@ word and its date: `<topic>-read-2026-01-31.md`.
 ## Capture discipline
 
 - **Chat is not canon.** A table, a frame or a one-line statement from a session exists only when it is in a `docs/`
-  file, word for word. Before a capture task ends, list every such output of the session and find each one in a doc.
+  file, word for word. Before a capture task ends, list every such output of the session. Keep one only if you can
+  say in one sentence which decision or later task it changes, and find each kept one in a doc. Name each dropped one,
+  and why, in the reply.
 - **Read the primary source.** Raw Markdown, the repo, the PDF, or the rendered page. Never quote, count or cite a
   number from a summarizing fetch: a summarizer drops sentences and invents rows.
 - **An absence claim is the claim most likely to be wrong.** Before you write "X has no Y", read the source itself,
