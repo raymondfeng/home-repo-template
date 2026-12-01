@@ -4,6 +4,8 @@
 node_modules/
 .claude/settings.local.json
 .claude/worktrees/
+# The editor workspace that check-pointers.py --workspace writes
+/home.code-workspace
 # Visual-check output that the diagram skills leave beside a page
 reports/*.visual-check.*
 # Deck projects: only svg_output/, notes/total.md and README.md are sources. The rest is derived by build-deck.sh.

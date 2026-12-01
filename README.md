@@ -65,7 +65,7 @@ against the archive, and every meeting becomes a record with its decisions and i
 | `.agents/skills/capture-sync` | Turn a meeting or a chat into a record with rulings, proposals and todos |
 | `.agents/skills/share-report` | Build a page from a doc and check it by eye |
 | `scripts/check-quotes.py` | Checks each quote in a doc as a fixed string against its archive. `scripts/quote-reads.json` lists every read |
-| `scripts/check-pointers.py` | Checks each pointer in `AGENTS.md` against the checkout it names, and prints one table: the branch, the changed files, and the commits ahead and behind for every repo |
+| `scripts/check-pointers.py` | Checks each pointer in `AGENTS.md` against the checkout it names, and prints one table: the branch, the changed files, and the commits ahead and behind for every repo. `--workspace` also writes `home.code-workspace`, one editor window over this repo and every checkout |
 | `scripts/shipped-assets.py` | Decides which archive files under `docs/assets/` ship with the site: only the ones that a shipped file names. The rest stay in git. `scripts/test-shipped-assets.py` holds its cases |
 | `scripts/credscan.py` | A scan for credential patterns over the files you are about to commit or publish |
 | `.agents/skills/edit-deck` | Change, add or reorder a slide of a deck, export it to `.pptx` and publish it |
@@ -95,7 +95,7 @@ against the archive, and every meeting becomes a record with its decisions and i
    python3 -I scripts/check-quotes.py --all            # the worked example: 1 of 1 reads pass
    python3 -I scripts/check-quotes.py --all --plant    # must exit 1
    python3 -I scripts/credscan.py --controls           # controls 15/15
-   python3 -I scripts/check-pointers.py --selftest     # 10 cases, 0 wrong
+   python3 -I scripts/check-pointers.py --selftest     # 11 cases, 0 wrong
    python3 -I hooks/test-refuse-bare-deploy.py
    python3 -I scripts/build-hub.py --check             # the five generated hub files are current
    ```

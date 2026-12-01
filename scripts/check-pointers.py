@@ -7,6 +7,7 @@ A pointer is one list line under "## Other Repos" in AGENTS.md, or any list line
 
     python3 -I scripts/check-pointers.py              # AGENTS.md and repos/*.md
     python3 -I scripts/check-pointers.py --selftest   # prove each failure is caught, on throwaway repos
+    python3 -I scripts/check-pointers.py --workspace  # also write home.code-workspace: one editor window for every repo
 
 A pointer fails when its path exists and is not a git checkout, when the checkout's origin is not the remote the
 pointer names, or when "Uses" names a repo that has no pointer. A path that does not exist is "not cloned": that is
@@ -14,8 +15,13 @@ allowed, because the pointer says where to clone from. Branch, dirty files, comm
 printed, never failed. "ahead" counts the commits on HEAD that no branch of origin holds: work that is not pushed.
 "behind" counts against origin's default branch. Both are as of the last fetch: this script does not fetch.
 A pointer that names no remote shows "no remote": its origin is not checked.
-A line whose name holds a `<placeholder>` is skipped. Run from the repo root. Exits 1 on any failure."""
-import glob, os, re, subprocess, sys, tempfile
+A line whose name holds a `<placeholder>` is skipped. Run from the repo root. Exits 1 on any failure.
+
+--workspace writes home.code-workspace, which VS Code and Cursor open as one window: this repo first, then each pointer
+whose path is a git checkout, in the order of the pointers. The file is generated and ignored by git; never edit it."""
+import glob, json, os, re, subprocess, sys, tempfile
+
+WORKSPACE = "home.code-workspace"
 
 TICK = re.compile(r"`([^`]+)`")
 USES = re.compile(r"\bUses ((?:`[^`]+`(?:, | and |,? and )?)+)")
@@ -88,6 +94,17 @@ def check(found, root):
     return rows, bad
 
 
+def workspace(found, root):
+    """The text of the editor workspace: this repo, then each pointer whose path is a git checkout."""
+    folders = [{"name": os.path.basename(os.path.abspath(root)), "path": "."}]
+    for name, path, _, _ in found:
+        full = os.path.normpath(os.path.join(root, os.path.expanduser(path)))
+        if "<" in name or not os.path.exists(full) or git(full, "rev-parse", "--git-dir") is None:
+            continue
+        folders.append({"name": name, "path": os.path.expanduser(path)})
+    return json.dumps({"folders": folders}, indent=2) + "\n"
+
+
 def report(rows, bad):
     head = ("repo", "state", "branch", "dirty", "ahead", "behind")
     width = [max(len(r[i]) for r in [head] + rows) for i in range(6)]
@@ -155,7 +172,14 @@ def selftest():
         if bad or rows[0][4:] != ("1", "1"):
             wrong += 1
             print(f"selftest wrong: wanted ahead 1 and behind 1, got {rows!r} {bad!r}")
-        print(f"selftest: {len(cases) + 3} cases, {wrong} wrong")
+        # the workspace: a checkout is in it; a path not cloned, a plain folder and a placeholder are not
+        listed = ("- `lib` (`a library`): `../lib`.\n- `gone` (`not here yet`): `../gone`.\n"
+                  "- `plain` (`a folder`): `../plain`.\n- `<product>` (`<what it is>`): `../<product>`.\n")
+        folders = json.loads(workspace(pointers("## Other Repos\n\n" + listed, False), home))["folders"]
+        if [f["path"] for f in folders] != [".", "../lib"]:
+            wrong += 1
+            print(f"selftest wrong: the workspace must hold this repo and ../lib only, got {folders!r}")
+        print(f"selftest: {len(cases) + 4} cases, {wrong} wrong")
         return not wrong
 
 
@@ -165,6 +189,13 @@ def main():
     found = pointers(open("AGENTS.md", encoding="utf-8").read(), False)
     for f in sorted(glob.glob("repos/*.md")):
         found += pointers(open(f, encoding="utf-8").read(), True)
+    if "--workspace" in sys.argv:
+        text = workspace(found, ".")
+        old = open(WORKSPACE, encoding="utf-8").read() if os.path.exists(WORKSPACE) else None
+        if old != text:
+            with open(WORKSPACE, "w", encoding="utf-8") as f:
+                f.write(text)
+        print(f"{WORKSPACE}: {'unchanged' if old == text else 'written'}, {len(json.loads(text)['folders'])} folders")
     return report(*check(found, "."))
 
 
