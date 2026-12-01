@@ -185,7 +185,7 @@ To update a copied skill:
 ```bash
 python3 -I scripts/update-skills.py --check   # is the copy behind upstream?
 python3 -I scripts/update-skills.py           # fetch the newest upstream commit and rewrite the copy
-python3 -I scripts/update-skills.py --scan    # search every skill here for characters that can hide text
+python3 -I scripts/update-skills.py --scan    # search the skills, rules, hooks and scripts for hidden characters
 git diff .agents/skills/                      # read it: a skill is instructions that the agent follows
 ```
 

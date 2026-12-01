@@ -5,7 +5,7 @@
     python3 -I scripts/update-skills.py --check    # exit 1 if a copy is behind upstream; change nothing
     python3 -I scripts/update-skills.py --ref SHA  # copy from this commit instead of the newest one
     python3 -I scripts/update-skills.py NAME ...   # only these skills, by folder name (with any option above)
-    python3 -I scripts/update-skills.py --scan     # search every skill in .agents/skills/ for hidden characters; offline
+    python3 -I scripts/update-skills.py --scan     # search the skills, rules, hooks and scripts for hidden characters
     python3 -I scripts/update-skills.py --selftest # prove the search finds a planted character and passes an emoji
     python3 -I scripts/update-skills.py --help     # this text; nothing is fetched or written
 
@@ -140,23 +140,29 @@ def show(rel, data, hits, limit=20, width=160):
     return out
 
 
-def skill_files(root):
-    """Every file of every skill under root/.agents/skills/ that git does not ignore: the tracked ones and the new ones.
-    A cache that running a skill leaves behind (__pycache__/, say) is ignored, so it is not read. Outside a git
-    checkout, every file but those under __pycache__/."""
+# What --scan reads: every file an agent follows or runs. The copied skills, the rules, the hooks and the harness
+# settings, and the scripts. Not docs/: an archive there is a byte-identical copy of an outside source.
+SCANNED = (".agents/skills", "AGENTS.md", "CLAUDE.md", "CONTEXT.md", "hooks", "scripts", ".claude", ".codex", "site")
+
+
+def scanned_files(root):
+    """Every file under SCANNED in root that git does not ignore: the tracked ones and the new ones. A cache that
+    running a script leaves behind (__pycache__/, say) is ignored, so it is not read. Outside a git checkout, every
+    file but those under __pycache__/."""
     r = subprocess.run(["git", "-C", str(root), "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--",
-                        ".agents/skills"], capture_output=True)
+                        *SCANNED], capture_output=True)
     if r.returncode == 0:
         found = [root / n.decode() for n in sorted(set(r.stdout.split(b"\0"))) if n]
     else:
-        found = [p for p in sorted((root / ".agents" / "skills").rglob("*")) if "__pycache__" not in p.parts]
+        found = sorted(p for s in SCANNED for p in ([root / s] if (root / s).is_file() else (root / s).rglob("*"))
+                       if "__pycache__" not in p.parts)
     return [p for p in found if p.is_file() and not p.is_symlink()]
 
 
 def scan(root=ROOT):
-    """Search every file of every skill in .agents/skills/ that git does not ignore. True when none holds a hidden
+    """Search every file that an agent follows or runs (SCANNED) and git does not ignore. True when none holds a hidden
     character."""
-    files = skill_files(root)
+    files = scanned_files(root)
     total = 0
     for p in files:
         data = p.read_bytes()
@@ -228,10 +234,10 @@ def selftest():
     if shown != ["HIDDEN: x.md:2:3 U+202E", "    ab<U+202E>cd<U+200B>ef", "HIDDEN: x.md:2:6 U+200B"]:
         wrong += 1
         print(f"selftest wrong: the printed form is {shown!r}")
-    real = [p for p in skill_files(ROOT) if hidden(p.read_bytes(), p.name)]
+    real = [p for p in scanned_files(ROOT) if hidden(p.read_bytes(), p.name)]
     if real:
         wrong += 1
-        print(f"selftest wrong: the copied skills here must scan clean, but {real[0]} has a hit")
+        print(f"selftest wrong: the skills, rules and scripts here must scan clean, but {real[0]} has a hit")
     with tempfile.TemporaryDirectory() as tmp:          # an ignored cache is skipped; a new file that is not is read
         root = pathlib.Path(tmp)
         subprocess.run(["git", "init", "-q", str(root)], check=True)
@@ -245,10 +251,21 @@ def selftest():
         (root / ".agents" / "skills" / "s" / "new.md").write_text("say \u202e this\n")
         with contextlib.redirect_stdout(io.StringIO()):
             planted = scan(root)
-        if (clean, planted) != (True, False):
+        (root / ".agents" / "skills" / "s" / "new.md").unlink()
+        (root / "scripts").mkdir()
+        (root / "scripts" / "x.py").write_text("print('\u202e')\n")
+        (root / "docs").mkdir()
+        (root / "docs" / "capture.txt").write_text("an outside page \u200b\n")
+        with contextlib.redirect_stdout(io.StringIO()):
+            in_script = scan(root)
+        (root / "scripts" / "x.py").unlink()
+        with contextlib.redirect_stdout(io.StringIO()):
+            docs_only = scan(root)
+        if (clean, planted, in_script, docs_only) != (True, False, False, True):
             wrong += 1
-            print(f"selftest wrong: scan of an ignored cache and a new planted file gave {(clean, planted)}")
-    print(f"selftest: {len(cases) + 4 + 9 + 1 + 1 + 3} cases, {wrong} wrong")
+            print(f"selftest wrong: scan of an ignored cache, a planted skill file, a planted script and a docs capture "
+                  f"gave {(clean, planted, in_script, docs_only)}")
+    print(f"selftest: {len(cases) + 4 + 9 + 1 + 1 + 5} cases, {wrong} wrong")
     return not wrong
 
 
