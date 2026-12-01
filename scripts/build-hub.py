@@ -107,9 +107,12 @@ def deploys():
     out = []
     # A deploy commit's subject is "Deploy <id>: <what shipped>", where the id is a version id or a hash. A subject
     # that only starts with the word "Deploy" is not a deploy.
-    for ln in git("log", "--grep=^Deploy ", "--format=%cs%x09%h%x09%s").split("\n"):
+    # The commit is printed at a fixed 12 characters. git's own short form (%h) grows with the number of objects in the
+    # repository, so the page would change when nothing but the object count did.
+    for ln in git("log", "--grep=^Deploy ", "--format=%cs%x09%H%x09%s").split("\n"):
         if ln:
             date, sha, subject = ln.split("\t", 2)
+            sha = sha[:12]
             m = re.match(r"Deploy ([0-9a-f][0-9a-f-]{6,}):\s*(.*)", subject)
             if m:
                 out.append(dict(date=date, sha=sha, deploy=m.group(1), title=m.group(2)))
