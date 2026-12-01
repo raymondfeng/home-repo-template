@@ -213,6 +213,22 @@ edits; `--continue` accepted a blocked file with no conflict markers untouched (
 a template revert after a hand port was missed; paths were read as patterns and printed quoted; a submodule and a file
 replacing a folder crashed it; and a `repo` path with a space did not read back.
 
+**The first real run (2026-12-01).** The updater took template commits `41a77e0` to `12daaf8` into `raymond-home` as
+its commit `186c720a`. It fetched from GitHub, took 3 files whole, merged 2 (the copy's six extra copied skills in
+`update-skills.py` were kept), added `update-template.py` and `.template-version`, and stopped on `AGENTS.md` (1
+conflict region) and `README.md` (5). Both were resolved by hand in the staging worktree: `AGENTS.md` kept the copy's
+repo pointers over the template's placeholders; `README.md` kept the copy's own introduction, Cloud Run rows and deploy
+notes, and took the template's rows for the three changed scripts. The hand-copied branch from the pilot was then
+deleted unmerged.
+
+The run found a bug in the template itself. The copy's `update-skills.py --scan` reported 123 hits, all in
+`__pycache__` files that running the deck scripts leaves behind and git ignores. A failed check is a stop, so the
+staged update was undone, the scan was changed to read only files git does not ignore (template `12daaf8`), and the
+update ran again from the start. Two further findings: `--continue` run from inside the staging worktree could not
+find the saved state (it now names the checkout to run from), and fetching the template into the copy's object store
+lengthens git's short hashes there, which the hub's changelog shows. Two quote reads failed in the copy before and after
+the update, for an unrelated reason; they were fixed separately (`844debc5`).
+
 Where it differs from the text above it, the review decided: no generator runs (finding 10: the staging worktree holds
 only committed docs); the fetch is full (finding 4: a filtered fetch needs a partial clone); the base search reads only
 `HEAD` and matches mode with content (finding 3, and a selftest failure on a mode-only change); `--apply` refuses a
