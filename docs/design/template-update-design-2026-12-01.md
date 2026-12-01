@@ -1,6 +1,7 @@
 # Taking template changes into a copy: design (2026-12-01)
 
-**Status.** A reviewed design, reopened by the owner on 2026-12-01 after the pilot. Nothing in it is built. It takes
+**Status.** A reviewed design, reopened by the owner on 2026-12-01 after the pilot. Version 1 is built as `scripts/update-template.py`; "The build" below records where it
+differs from the first text. It takes
 borrows DR1 and DR7 from the [devroot read](../landscape/devroot-read-2026-12-01.md). A review on 2026-12-01 (CEO,
 design, developer experience and engineering, each with two independent reviewers) chose an engine that replaces a
 file only when the owner never changed it. The pilot on a real copy, recorded below, showed that engine would stop at 9
@@ -37,9 +38,11 @@ A file is template-owned when the template has it, except:
 | Owner value | Where it lives | Status |
 |---|---|---|
 | The reads that `check-quotes.py --all` checks | `scripts/quote-reads.json` | Move to `site/quote-reads.json`: it conflicted in the pilot |
-| What this repo is; the fixed vocabulary | `CONTEXT.md` and the placeholders in `AGENTS.md` | Stays; the merge keeps it |
-| Pointers to other repos | `AGENTS.md` "Other Repos", or `repos/*.md` past 20 repos | Stays |
-| The current deploy | `DEPLOY-LEDGER.md` and one line in `AGENTS.md` | Stays |
+| What this repo is; the fixed vocabulary | `CONTEXT.md`, and the placeholders in `AGENTS.md` | `CONTEXT.md` is never taken; `AGENTS.md` merges |
+| Pointers to other repos | `AGENTS.md` "Other Repos", or `repos/*.md` past 20 repos | `repos/` is never taken |
+| The current deploy | `DEPLOY-LEDGER.md` and one line in `AGENTS.md` | `DEPLOY-LEDGER.md` is never taken |
+| The hub's curation | `site/manifest.json` | Never taken: it names the template's own docs |
+| A copied skill | `.agents/skills/<name>/` with a `SOURCE.md` | Never taken: `update-skills.py` owns it |
 | Copied skills the owner added or removed | `VENDORED` in `scripts/update-skills.py` | Stays; it merged cleanly in the pilot |
 | Deploy settings | the top of `scripts/deploy.sh` | Stays; read the merged file, see "Reading a merge" |
 
@@ -55,26 +58,27 @@ skip projects/
 skip .agents/skills/ppt-master/
 ```
 
-Only the updater writes the `repo`, `commit` and `base` lines. `commit` is the template commit of the last update.
-A `base` line records a file whose base is not `commit`: a file the owner kept back with a conflict left for later, or
-a file merged by hand before the updater. The owner may add or remove `skip` lines. A `skip` value is an exact path
+Only the updater writes the `repo` and `commit` lines. `commit` is the template commit of the last update. A `base`
+line is the owner's, and rare: it names the template commit a file was copied from by hand, when the copy was edited
+while copying and the history search below cannot find it. The owner may add or remove `skip` lines. A `skip` value is an exact path
 from the root; a trailing `/` makes it a folder; no globs. A `skip` line is how an owner takes over a template file on
 purpose. `--from <sha>` re-takes everything from a chosen commit.
 
 **A copy made before the updater** has no version file, so the first run finds each file's base itself. The copy's
 commit is the template commit whose tree equals the copy's first commit (check 1 showed this holds for "Use this
 template"), or `git merge-base` for a clone or a fork. Then, for each file, the base is the newest template version of
-that file whose exact content appears anywhere in the copy's history of the file. A hand port that copied a file
+that file whose mode and content appear in the history of the copy's `HEAD` for that file. An unmerged branch
+never counts: it would make a fix the copy does not have look already taken. A hand port that copied a file
 exactly is found this way; one that edited it while copying is not, and the file falls back to the copy's commit. On
-the pilot copy this gave 11 of 14 files with no conflict. The first run writes a `base` line for each file whose base
-differs from `commit`.
+the pilot copy this gave 11 of 14 files with no conflict. The search runs on every update, from the last update's
+commit onward, so a fix copied by hand between updates is found too.
 
 ## The engine
 
 `scripts/update-template.py`, standard-library Python and git, like the other checks.
 
-1. Fetch the template's default branch (`git ls-remote --symref`), in full when there is no `commit` line, with
-   `--filter=blob:none` otherwise. Pin the two commits as `refs/template-update/base` and `refs/template-update/newest`.
+1. Fetch the template's default branch (`git ls-remote --symref`) in full, and pin it as `refs/template-update/newest`.
+   A partial fetch would make the owner's repository a partial clone for good; the template is small.
 2. List the template-owned files that changed between each file's base and newest.
 3. For each file:
    - the copy's file equals newest: nothing to do;
@@ -86,13 +90,16 @@ differs from `commit`.
 4. Write the result to a staging worktree under `git rev-parse --git-path template-update/worktree`, never to the
    checkout. A blocker leaves its conflict markers there and the run ends `blocked`. The owner resolves in the staging
    worktree and runs `--continue`, or keeps the copy's file with a `skip` line, or runs `--abort`. No script from the
-   template runs before the owner approves: not the updater, not a generator, not a hook.
-5. On approval, run the template's generators in the staging worktree, bring exactly the approved paths and the
-   generated files into the checkout's index, refuse if any other path is staged, and write `commit` and `base` lines
-   last. The owner commits.
+   template runs: not the updater, not a generator, not a hook. Resolve there with an editor, not an agent session,
+   which would load the template's unapproved hooks and agent settings from that worktree.
+5. `--apply` is the approval. It refuses if the index holds any staged change, or if any path of the update changed in
+   the checkout since staging (the HEAD at staging is recorded). It writes each path to the working tree and the index
+   together, so a later `git commit -a` cannot revert it, then writes the `commit` line. The owner rebuilds the hub
+   (`build-hub.py`, which then sees the owner's uncommitted docs too) and commits.
 
-The updater never commits. A lock file allows one run per checkout. Each step is journaled before it changes anything,
-so `--abort` can always put the checkout back.
+The updater never commits. A lock file allows one run per checkout. The saved state carries a format number, so a
+newer updater refuses a state an older one wrote. `--apply` records its paths before it writes any; `--abort` after
+an interrupted `--apply` restores them from `HEAD`, which is lossless because `--apply` wrote only clean paths.
 
 **Reading a merge.** A clean merge is not a correct one. In the pilot, `scripts/deploy.sh` and the deploy rules merged
 with no conflict onto a copy that deploys to Cloud Run while the template deploys to Cloudflare. The summary lists
@@ -100,8 +107,9 @@ three groups: taken (the owner never changed the file), merged (read the diff of
 file it prints the template's change and the owner's change side by side, so the owner reads two small diffs, not the
 whole file.
 
-**Inputs it does not trust.** `repo` must be an `https://` URL; every git call puts `--` before it. `--from` and
-`--to` must resolve to commits, and the target must descend from the base. `skip` and `base` paths must be relative,
+**Inputs it does not trust.** `repo` must be an `https://` URL or an absolute path to a local template checkout;
+every git call puts `--` before it. `--from` must be a 40-character sha that resolves to a template commit, and the
+last update's commit must be in the template's history. `skip` and `base` paths must be relative,
 without `..`. Every git network call runs with `GIT_TERMINAL_PROMPT=0` and a timeout, so it can never stop at a
 password prompt.
 
@@ -111,15 +119,15 @@ Every run ends with one line `STATE: <label>` on stdout. Diagnostics go to stder
 
 | Label | Code | Meaning |
 |---|---|---|
-| `current`, `staged`, `nothing-to-take` | 0 | Nothing to do, or the update is staged and waits for the owner's commit |
-| `behind`, `drift` | 1 | For `--check`: the template is ahead |
+| `current`, `staged`, `applied` | 0 | Nothing to do; the update waits in the staging worktree; or it is in the index, to commit |
+| `behind` | 1 | For `--check`: the template is ahead |
 | `usage`, `no-base` | 2 | A bad command line, or no base could be found (`--from <sha>`) |
-| `blocked` | 3 | A conflict or a file in the way; markers are in the staging worktree, nothing is in the checkout |
-| `rebuild-failed` | 5 | A generator failed in the staging worktree; `--abort` or fix and retry |
-| `pending` | 6 | An earlier run waits for review, `--continue` or `--abort` |
-| `fetch-failed` | 7 | Network, a redirect, or a base the template no longer has |
+| `blocked` | 3 | A conflict, a file in the way, or a hidden character; nothing is in the checkout |
+| `moved` | 4 | A path of the update changed in the checkout since staging, or the index holds other staged changes |
+| `pending` | 6 | An update is staged (`--apply`, `--continue` or `--abort`), a lock is held, or a state of another format |
+| `fetch-failed` | 7 | Network, or the template names no default branch |
 | `bad-version-file` | 8 | `.template-version` has a line the updater cannot read |
-| `not-forward` | 9 | The target is not a descendant of the base |
+| `not-forward` | 9 | The template's history no longer holds the last update's commit |
 | `internal-error` | 70 | A crash; the trace is under `git rev-parse --git-path template-update.trace` |
 
 The recovery text for each code lives in `update-template.py --help`, which is template-owned. `docs/` is owner-owned
@@ -178,7 +186,26 @@ The owner reopened the design on this result. A second run on the same copy, wit
 copy's history as "The version file" describes, merged 11 of the 14 files with no conflict or found them already
 equal. Three conflicted: `AGENTS.md` (1 region), `README.md` (5) and `scripts/quote-reads.json` (1, both sides
 appending reads). With the 2026-11-22 port's real base given by hand, `AGENTS.md` had none and `README.md` had 2; that
-gap is why the updater records `base` lines.
+gap is what an owner's `base` line closes.
+
+## The build
+
+Version 1, `scripts/update-template.py`, was built on 2026-12-01 after the reopened design had an independent
+engineering review. Its `--selftest` runs 40 cases on throwaway repositories: a clean update (merge, take, add,
+removal, owner files untouched), a conflict through `--continue`, `--abort`, a hand-copied file, binary files, links,
+modes, deletions, a `skip` line, a hidden character, a checkout that moved, a version file it cannot read, a template
+history that lost the last commit, the command line, and a copy with no base. Four deliberate breaks (the mode in the
+base search, the moved check, the conflict-marker check, the history search) each make it fail.
+
+On a throwaway clone of `raymond-home` it ran in about two seconds: 3 files taken, 5 merged, 2 blocked (`AGENTS.md`
+with 1 conflict region, `README.md` with 5), as the pilot predicted.
+
+Where it differs from the text above it, the review decided: no generator runs (finding 10: the staging worktree holds
+only committed docs); the fetch is full (finding 4: a filtered fetch needs a partial clone); the base search reads only
+`HEAD` and matches mode with content (finding 3, and a selftest failure on a mode-only change); `--apply` refuses a
+moved checkout and writes the index and the working tree together (finding 2). Not taken in version 1: a list of path
+moves (finding 5), so `scripts/quote-reads.json` stays where it is and is never taken; a list of owned paths shipped by
+the template instead of the exclusions (finding 6); a separate exit code for `staged` (finding 9).
 
 ## Deferred
 

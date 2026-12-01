@@ -78,6 +78,7 @@ owner only for decisions. Change nothing outside this repo.
     python3 -I scripts/credscan.py --controls
     python3 -I scripts/update-skills.py --selftest
     python3 -I scripts/update-skills.py --scan
+    python3 -I scripts/update-template.py --selftest
     python3 -I hooks/test-refuse-bare-deploy.py
     python3 -I scripts/build-hub.py --check
     ```
