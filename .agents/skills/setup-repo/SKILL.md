@@ -66,7 +66,8 @@ owner only for decisions. Change nothing outside this repo.
    `python3 -I scripts/update-skills.py --check` and report whether the copied skill is behind upstream. Do not update
    it without the owner's word.
 12. **The hook.** If the owner does not deploy with `cf`, ask whether to remove the hook from
-   `.claude/settings.json` and `.codex/hooks.json`, or to change its pattern to the owner's deploy command. Run the hook's test after a change.
+   `.claude/settings.json` and `.codex/hooks.json`, or to change its pattern to the owner's deploy command. Run the hook's test after a change. Keep the session-start hook
+   (`hooks/session-start.py`): it reads the pointers and `.template-version`, which this setup writes.
 13. **The licence.** The template's `LICENSE` names the template's author. Leave the `LICENSE` under
     each copied skill's folder as it is: it belongs to that skill. Ask what the owner wants for this repo:
     their own notice, or no licence file in a private repo. Replace or remove the file.
@@ -80,6 +81,7 @@ owner only for decisions. Change nothing outside this repo.
     python3 -I scripts/update-skills.py --scan
     python3 -I scripts/update-template.py --selftest
     python3 -I hooks/test-refuse-bare-deploy.py
+    python3 -I hooks/session-start.py --selftest
     python3 -I scripts/build-hub.py --check
     ```
 

@@ -11,7 +11,7 @@ a placeholder as a fact you do not have.
 
 `<One paragraph: what the company or project is, and that this repo is its record, not its product code.>`
 
-There is no test suite. The checks are the scripts under `scripts/` and the hook under `hooks/`
+There is no test suite. The checks are the scripts under `scripts/` and the hooks under `hooks/`
 (wired for Claude Code in `.claude/settings.json` and for Codex in `.codex/hooks.json`). Seven
 files are generated: `index.html`, `docs.html`, `changelog.html`, `404.html` and `search-index.json` by `build-hub.py`, and the
 two files under `docs/diagrams/` by `build-readme-diagram.py`. Never edit them by hand.

@@ -10,6 +10,18 @@
      }
     ]
    }
+  ],
+  "SessionStart": [
+   {
+    "matcher": "startup",
+    "hooks": [
+     {
+      "type": "command",
+      "command": "python3 -I \"$CLAUDE_PROJECT_DIR/hooks/session-start.py\"",
+      "timeout": 30
+     }
+    ]
+   }
   ]
  }
 }

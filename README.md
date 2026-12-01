@@ -86,19 +86,22 @@ against the archive, and every meeting becomes a record with its decisions and i
 | `docs/diagrams/`, `scripts/build-readme-diagram.py` | The diagram above, as a light and a dark SVG, and the script that writes both |
 | `DEPLOY-LEDGER.md` | One entry per deploy. The script reads the top entry as its baseline |
 | `hooks/refuse-bare-deploy.py` | A `PreToolUse` hook that refuses a bare `cf deploy` and the other commands that change what the site serves, with its test. It covers the `cf` CLI only: if another deploy tool is installed, add its commands to the hook. `.claude/settings.json` wires it for Claude Code, and `.codex/hooks.json` for Codex |
+| `hooks/session-start.py` | A `SessionStart` hook that opens each session with the `check-pointers.py` table, a line when the template has commits this copy has not taken (asked at most once a day), and a line when a template update is staged. It never stops a session: a part that fails prints nothing |
 
 ## Set it up
 
 1. Copy this folder beside your other repos (on GitHub: "Use this template"), and clone it.
-2. Run the checks. All six must pass:
+2. Run the checks. Each must pass; the `--plant` run passes by exiting 1:
 
    ```bash
-   python3 -I scripts/check-quotes.py --all            # the worked example: 1 of 1 reads pass
+   python3 -I scripts/check-quotes.py --all            # every read here: 2 of 2 pass
    python3 -I scripts/check-quotes.py --all --plant    # must exit 1
    python3 -I scripts/credscan.py --controls           # controls 15/15
    python3 -I scripts/check-pointers.py --selftest     # 18 cases, 0 wrong
+   python3 -I scripts/update-skills.py --selftest      # 37 cases, 0 wrong
    python3 -I scripts/update-template.py --selftest    # 55 cases, 0 wrong
    python3 -I hooks/test-refuse-bare-deploy.py
+   python3 -I hooks/session-start.py --selftest        # 10 cases, 0 wrong
    python3 -I scripts/build-hub.py --check             # the five generated hub files are current
    ```
 
@@ -121,11 +124,12 @@ The template is set up for both, from one copy of everything:
 | Rules | `CLAUDE.md`, which imports `AGENTS.md` | `AGENTS.md` |
 | Skills | `.claude/skills`, a link to `.agents/skills` | `.agents/skills` |
 | Deploy hook | `.claude/settings.json` | `.codex/hooks.json` |
+| Session-start hook | `.claude/settings.json` | `.codex/hooks.json` |
 
 Three things to know:
 
 - Codex runs a project hook only after you review and trust it, and it asks again when the hook's definition changes.
-  Until then the deploy guard is off in Codex.
+  Until then the deploy guard and the session-start status are off in Codex.
 - Codex stops reading project instructions at 32 KiB by default (`project_doc_max_bytes`). Keep `AGENTS.md` under
   that, or move detail into a skill's own files.
 - `.claude/skills` is a symbolic link. On Windows, clone with `git config core.symlinks true`, or the link arrives as
