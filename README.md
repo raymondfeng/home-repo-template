@@ -75,7 +75,7 @@ against the archive, and every meeting becomes a record with its decisions and i
 | `.agents/skills/hyperframes`, `hyperframes-cli`, `hyperframes-registry`, `media-use` | Copies of four HyperFrames skills (Apache-2.0, HeyGen): how to write a video as HTML and render it. About 3.7 MB |
 | `.agents/skills/ppt-master` | A trimmed copy of the ppt-master skill (MIT, Hugo He): the scripts that check a deck and export it. About 12 MB |
 | `.agents/skills/browser-harness` | A copy of the browser-harness skill (MIT, Browser Use): how the agent controls a real browser. The command itself is installed separately |
-| `scripts/update-skills.py` | Refreshes each copied skill from its upstream repo at one commit, and reports when a copy is behind. It refuses a copy that holds a character which can hide text, and it never commits |
+| `scripts/update-skills.py` | Refreshes each copied skill from its upstream repo at one commit, and reports when a copy is behind. It refuses a copy that holds a character which can hide text, or a text file that is not UTF-8, and it never commits. `--help` and any mistyped option fetch and write nothing |
 | `.agents/skills/deploy-site` | Deploy the site to a Cloudflare Worker through its gates. `RULES.md` holds the one-time setup and the rule behind each gate |
 | `scripts/deploy.sh` | The deploy chain: a dist pinned to HEAD, the gates, the upload with the `cf` CLI to one Worker with static assets, and the Access check. A dry run unless given `--deploy` |
 | `scripts/build-hub.py` | The hub generator. It writes `index.html` (counts, start here, what's new), `docs.html` (every doc and report, with type and age filters, a sort and full-text search), `changelog.html` (one row per deploy), `404.html` and `search-index.json` |
@@ -95,7 +95,7 @@ against the archive, and every meeting becomes a record with its decisions and i
    python3 -I scripts/check-quotes.py --all            # the worked example: 1 of 1 reads pass
    python3 -I scripts/check-quotes.py --all --plant    # must exit 1
    python3 -I scripts/credscan.py --controls           # controls 15/15
-   python3 -I scripts/check-pointers.py --selftest     # 11 cases, 0 wrong
+   python3 -I scripts/check-pointers.py --selftest     # 18 cases, 0 wrong
    python3 -I hooks/test-refuse-bare-deploy.py
    python3 -I scripts/build-hub.py --check             # the five generated hub files are current
    ```

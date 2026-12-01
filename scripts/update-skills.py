@@ -7,6 +7,7 @@
     python3 -I scripts/update-skills.py NAME ...   # only these skills, by folder name (with any option above)
     python3 -I scripts/update-skills.py --scan     # search every skill in .agents/skills/ for hidden characters; offline
     python3 -I scripts/update-skills.py --selftest # prove the search finds a planted character and passes an emoji
+    python3 -I scripts/update-skills.py --help     # this text; nothing is fetched or written
 
 A copied skill is a set of instructions that the agent follows, so an update is a change to read, not to trust. This
 script never commits. After it runs: read `git diff`, then commit the folder by its path. Each copy keeps the
@@ -16,11 +17,16 @@ A copy that holds a character which can hide text from a reader is refused, and 
 characters are the zero-width ones, the bidirectional controls and the byte order mark (U+200B to U+200F, U+202A to
 U+202E, U+2060 to U+2064, U+2066 to U+2069, U+FEFF). Two uses are allowed: a byte order mark at the start of a file,
 and a zero-width joiner between two emoji, which is how an emoji such as a person at a laptop is written.
+A file that is not UTF-8 is refused too, unless its extension names a binary format (BINARY below): a scan cannot
+read hidden text in bytes it cannot decode.
+
+The whole command line is checked before anything is fetched or written. An unknown option, `--ref` without a
+value, or two modes at once (`--scan --check`) is a usage error, exit 2.
 
 The script reads the upstream archive in memory and writes only regular files from the one folder it names. A
 symlink in the archive is followed only when its target is inside the same archive. It needs Python 3 and network
 access to github.com, and nothing else."""
-import io, json, pathlib, posixpath, re, sys, tarfile, unicodedata, urllib.request
+import contextlib, io, json, pathlib, posixpath, re, sys, tarfile, unicodedata, urllib.request
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 # name: the folder under .agents/skills/ · repo: owner/name on GitHub · path: the skill's folder in that repo ·
@@ -54,16 +60,21 @@ VENDORED = [
 HIDDEN = re.compile("[\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]")
 
 
+BINARY = (".woff2", ".woff", ".ttf", ".otf", ".mp3", ".wav", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico",
+          ".pdf", ".mp4", ".webm", ".zip")
+
+
 def emoji(c):
     return unicodedata.category(c) in ("So", "Sk") or c == "\ufe0f"
 
 
-def hidden(data):
-    """Each (line, code point) of a character that can hide text, in a file's bytes. A file that is not UTF-8 has none."""
+def hidden(data, path="x.txt"):
+    """Each (line, what) of a character that can hide text, in a file's bytes. A file that is not UTF-8 is one hit,
+    `(1, "not UTF-8")`, unless its path ends with a binary extension."""
     try:
         text = data.decode("utf-8")
     except UnicodeDecodeError:
-        return []
+        return [] if path.lower().endswith(BINARY) else [(1, "not UTF-8")]
     out = []
     for m in HIDDEN.finditer(text):
         i, c = m.start(), m.group()
@@ -79,7 +90,7 @@ def scan():
     """Search every file of every skill in .agents/skills/. True when none holds a hidden character."""
     base = ROOT / ".agents" / "skills"
     hits = [f"{p.relative_to(ROOT).as_posix()}:{line} {cp}" for p in sorted(base.rglob("*"))
-            if p.is_file() and not p.is_symlink() for line, cp in hidden(p.read_bytes())]
+            if p.is_file() and not p.is_symlink() for line, cp in hidden(p.read_bytes(), p.name)]
     for h in hits:
         print("HIDDEN: " + h)
     print(f"scanned {sum(1 for p in base.rglob('*') if p.is_file())} files, {len(hits)} hidden characters")
@@ -97,7 +108,6 @@ def selftest():
         ("\U0001f469\U0001f3fd\u200d\U0001f4bb".encode(), False),  # a person at a laptop: a joiner between emoji
         ("a\u200db".encode(), True),                      # a joiner between letters
         ("line one\nline \u2066two".encode(), True),      # bidirectional isolate, on line 2
-        (b"\xff\xfe not utf-8", False),
     ]
     wrong = 0
     for data, want in cases:
@@ -105,10 +115,36 @@ def selftest():
         if bool(got) != want:
             wrong += 1
             print(f"selftest wrong: wanted {'a hit' if want else 'no hit'}, got {got!r}, for {data!r}")
+    # the same undecodable bytes: refused as an instruction file, accepted as a binary asset
+    bad = b"\xff\xfe" + "a\u202eb".encode()
+    for name, want in (("x.mjs", True), ("x.md", True), ("x.png", False), ("font.WOFF2", False)):
+        if bool(hidden(bad, name)) != want:
+            wrong += 1
+            print(f"selftest wrong: undecodable {name} should {'fail' if want else 'pass'}")
+    # through the entry point: each command line exits before any fetch (get() is replaced by a recorder)
+    calls, real_get, real_argv = [], globals()["get"], sys.argv
+    globals()["get"] = lambda url: calls.append(url) or (_ for _ in ()).throw(RuntimeError("fetch in selftest"))
+    for argv, code in ((["--help"], 0), (["-h"], 0), (["--bogus"], 2), (["--ref"], 2), (["--ref", "--check"], 2),
+                       (["--scan", "--typo"], 2), (["--scan", "--check"], 2), (["--selftest", "--ref", "HEAD"], 2),
+                       (["no-such-skill"], 2)):
+        sys.argv = ["update-skills.py", *argv]
+        try:
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                main()
+            got = None
+        except SystemExit as e:
+            got = e.code if isinstance(e.code, int) else 2
+        if got != code or calls:
+            wrong += 1
+            print(f"selftest wrong: {argv} should exit {code} with no fetch, got {got}, fetches {len(calls)}")
+    if parse(["--ref=abc", "--check", "browser-harness"]) != {"mode": "update", "check": True, "ref": "abc", "names": ["browser-harness"]}:
+        wrong += 1
+        print("selftest wrong: --ref=abc --check browser-harness parsed wrongly")
+    globals()["get"], sys.argv = real_get, real_argv
     if hidden("line one\nline \u2066two".encode()) != [(2, "U+2066")]:
         wrong += 1
         print("selftest wrong: the line number or the code point of a hit is wrong")
-    print(f"selftest: {len(cases) + 1} cases, {wrong} wrong")
+    print(f"selftest: {len(cases) + 4 + 9 + 1 + 1} cases, {wrong} wrong")
     return not wrong
 
 
@@ -205,18 +241,59 @@ def pinned(dest):
     return m.group(1) if m else None
 
 
-def main():
-    args = sys.argv[1:]
-    if "--selftest" in args:
-        sys.exit(0 if selftest() else 1)
-    if "--scan" in args:
-        sys.exit(0 if scan() else 1)
-    check = "--check" in args
-    ref = args[args.index("--ref") + 1] if "--ref" in args else "HEAD"
-    names = [a for i, a in enumerate(args) if not a.startswith("--") and (i == 0 or args[i - 1] != "--ref")]
+def usage(message=None):
+    """Print the help (exit 0) or a usage error (exit 2). Nothing has been fetched or written when this runs."""
+    if message is None:
+        print(__doc__)
+        sys.exit(0)
+    print(f"update-skills: {message}; run with --help for usage", file=sys.stderr)
+    sys.exit(2)
+
+
+def parse(args):
+    """The whole command line, checked before any fetch: {"mode", "check", "ref", "names"}."""
+    mode, check, ref, names, i = "update", False, None, [], 0
+    modes = {"--selftest": "selftest", "--scan": "scan"}
+    while i < len(args):
+        a = args[i]
+        if a in ("--help", "-h"):
+            usage()
+        elif a in modes:
+            if mode != "update":
+                usage(f"{a} cannot be combined with --{mode}")
+            mode = modes[a]
+        elif a == "--check":
+            check = True
+        elif a == "--ref" or a.startswith("--ref="):
+            if a == "--ref":
+                i += 1
+                if i == len(args) or args[i].startswith("-"):
+                    usage("--ref needs a commit or branch")
+                ref = args[i]
+            else:
+                ref = a[len("--ref="):]
+                if not ref:
+                    usage("--ref needs a commit or branch")
+        elif a.startswith("-"):
+            usage(f"unknown option {a}")
+        else:
+            names.append(a)
+        i += 1
+    if mode != "update" and (check or names or ref is not None):
+        usage(f"--{mode} takes no other options")
     unknown = [n for n in names if n not in [v["name"] for v in VENDORED]]
     if unknown:
-        sys.exit("no copied skill named " + ", ".join(unknown))
+        usage("no copied skill named " + ", ".join(unknown))
+    return {"mode": mode, "check": check, "ref": ref or "HEAD", "names": names}
+
+
+def main():
+    opts = parse(sys.argv[1:])
+    if opts["mode"] == "selftest":
+        sys.exit(0 if selftest() else 1)
+    if opts["mode"] == "scan":
+        sys.exit(0 if scan() else 1)
+    check, ref, names = opts["check"], opts["ref"], opts["names"]
     behind = 0
     for v in VENDORED:
         if names and v["name"] not in names:
@@ -241,7 +318,7 @@ def main():
         if v["licence"]:
             want[v["licence"]] = read(v["licence"])
         want["SOURCE.md"] = source_md(v, sha, date).encode("utf-8")
-        hits = [f"{rel}:{line} {cp}" for rel, b in sorted(want.items()) for line, cp in hidden(b)]
+        hits = [f"{rel}:{line} {cp}" for rel, b in sorted(want.items()) for line, cp in hidden(b, rel)]
         if hits:
             sys.exit(f"{v['name']}: {v['repo']}@{sha[:8]} holds characters that can hide text; nothing of it was "
                      "written. Read each line before you copy this commit:\n  " + "\n  ".join(hits))

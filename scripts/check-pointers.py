@@ -17,8 +17,12 @@ printed, never failed. "ahead" counts the commits on HEAD that no branch of orig
 A pointer that names no remote shows "no remote": its origin is not checked.
 A line whose name holds a `<placeholder>` is skipped. Run from the repo root. Exits 1 on any failure.
 
+A pointer's path counts as a checkout only when it is the root of a git work tree: `git rev-parse --show-toplevel`
+run there returns the same real path. A folder inside another checkout (this repo's `scripts/`, say) is not one.
+
 --workspace writes home.code-workspace, which VS Code and Cursor open as one window: this repo first, then each pointer
-whose path is a git checkout, in the order of the pointers. The file is generated and ignored by git; never edit it."""
+whose path is a checkout, in the order of the pointers. It is written only when every pointer check passes; otherwise
+the file is left as it was. The file is generated and ignored by git; never edit it."""
 import glob, json, os, re, subprocess, sys, tempfile
 
 WORKSPACE = "home.code-workspace"
@@ -60,6 +64,13 @@ def same_remote(a, b):
     return key(a) == key(b)
 
 
+def is_checkout(path):
+    """True when path is the root of a git work tree (a linked worktree counts; a folder inside one or a bare repo does not)."""
+    top = git(path, "rev-parse", "--show-toplevel")
+    same = lambda p: os.path.normcase(os.path.realpath(p))
+    return bool(top) and same(top) == same(path)
+
+
 def check(found, root):
     """Rows for the table, and the list of failures."""
     names = {p[0] for p in found}
@@ -75,8 +86,8 @@ def check(found, root):
         if not os.path.exists(full):
             rows.append((name, "not cloned", "", "", "", ""))
             continue
-        if git(full, "rev-parse", "--git-dir") is None:
-            bad.append(f"{name}: {path} exists and is not a git checkout")
+        if not is_checkout(full):
+            bad.append(f"{name}: {path} exists and is not a git checkout (or is a folder inside one)")
             rows.append((name, "NOT A REPO", "", "", "", ""))
             continue
         state = "ok" if remote else "no remote"  # nothing to compare: visible, not a failure
@@ -99,7 +110,7 @@ def workspace(found, root):
     folders = [{"name": os.path.basename(os.path.abspath(root)), "path": "."}]
     for name, path, _, _ in found:
         full = os.path.normpath(os.path.join(root, os.path.expanduser(path)))
-        if "<" in name or not os.path.exists(full) or git(full, "rev-parse", "--git-dir") is None:
+        if "<" in name or not os.path.exists(full) or not is_checkout(full):
             continue
         folders.append({"name": name, "path": os.path.expanduser(path)})
     return json.dumps({"folders": folders}, indent=2) + "\n"
@@ -179,7 +190,30 @@ def selftest():
         if [f["path"] for f in folders] != [".", "../lib"]:
             wrong += 1
             print(f"selftest wrong: the workspace must hold this repo and ../lib only, got {folders!r}")
-        print(f"selftest: {len(cases) + 4} cases, {wrong} wrong")
+        # checkout roots: a folder inside a repo, a linked worktree and its subfolder, a symlink to a repo, a bare repo
+        os.mkdir(os.path.join(tmp, "lib", "sub"))
+        run("-C", work, "worktree", "add", "-q", "--detach", os.path.join(tmp, "wt"))
+        os.mkdir(os.path.join(tmp, "wt", "inner"))
+        os.symlink(os.path.join(tmp, "lib"), os.path.join(tmp, "liblink"))
+        run("init", "-q", "--bare", os.path.join(tmp, "bare.git"))
+        roots = (("lib/sub", False), ("wt", True), ("wt/inner", False), ("liblink", True), ("bare.git", False))
+        for rel, want in roots:
+            if is_checkout(os.path.join(tmp, rel)) != want:
+                wrong += 1
+                print(f"selftest wrong: {rel} should {'' if want else 'not '}count as a checkout")
+        rows, bad = check(pointers("## Other Repos\n\n- `sub` (`a folder in lib`): `../lib/sub`.\n", False), home)
+        if not any("not a git checkout" in b for b in bad):
+            wrong += 1
+            print(f"selftest wrong: a pointer to a folder inside a repo must fail: {bad!r}")
+        # a failed pointer check leaves an existing workspace file byte for byte
+        sentinel = os.path.join(tmp, "sentinel.code-workspace")
+        with open(sentinel, "w") as f:
+            f.write("keep me")
+        line = write_workspace([], ["x: failed"], home, sentinel)
+        if open(sentinel).read() != "keep me" or "not written (1 pointer failures" not in line:
+            wrong += 1
+            print(f"selftest wrong: a failed check must not touch the workspace file: {line!r}")
+        print(f"selftest: {len(cases) + 4 + len(roots) + 2} cases, {wrong} wrong")
         return not wrong
 
 
@@ -189,14 +223,23 @@ def main():
     found = pointers(open("AGENTS.md", encoding="utf-8").read(), False)
     for f in sorted(glob.glob("repos/*.md")):
         found += pointers(open(f, encoding="utf-8").read(), True)
+    rows, bad = check(found, ".")
+    ok = report(rows, bad)
     if "--workspace" in sys.argv:
-        text = workspace(found, ".")
-        old = open(WORKSPACE, encoding="utf-8").read() if os.path.exists(WORKSPACE) else None
-        if old != text:
-            with open(WORKSPACE, "w", encoding="utf-8") as f:
-                f.write(text)
-        print(f"{WORKSPACE}: {'unchanged' if old == text else 'written'}, {len(json.loads(text)['folders'])} folders")
-    return report(*check(found, "."))
+        print(write_workspace(found, bad, ".", WORKSPACE))
+    return ok
+
+
+def write_workspace(found, bad, root, path):
+    """Write the workspace only when no pointer check failed; return the line to print."""
+    if bad:
+        return f"{os.path.basename(path)}: not written ({len(bad)} pointer failures above)"
+    text = workspace(found, root)
+    old = open(path, encoding="utf-8").read() if os.path.exists(path) else None
+    if old != text:
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text)
+    return f"{os.path.basename(path)}: {'unchanged' if old == text else 'written'}, {len(json.loads(text)['folders'])} folders"
 
 
 if __name__ == "__main__":
