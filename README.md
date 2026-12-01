@@ -188,8 +188,8 @@ git diff .agents/skills/                      # read it: a skill is instructions
 ```
 
 The script never commits, so an upstream change reaches your agent only after you have read it. A zero-width
-character or a bidirectional control can hide a line from that reading, so the script refuses a copy that holds one,
-and writes nothing of it. To copy in another
+character, a bidirectional control, a variation selector or a Unicode tag character can hide a line from that
+reading, so the script refuses a copy that holds one, and writes nothing of it. To copy in another
 skill the same way, add one entry to `VENDORED` at the top of the script.
 
 ## Left out on purpose

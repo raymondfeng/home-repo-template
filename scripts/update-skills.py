@@ -15,8 +15,13 @@ upstream licence file beside it, and SOURCE.md records the commit it came from.
 
 A copy that holds a character which can hide text from a reader is refused, and nothing of that skill is written. The
 characters are the zero-width ones, the bidirectional controls and the byte order mark (U+200B to U+200F, U+202A to
-U+202E, U+2060 to U+2064, U+2066 to U+2069, U+FEFF). Two uses are allowed: a byte order mark at the start of a file,
-and a zero-width joiner between two emoji, which is how an emoji such as a person at a laptop is written.
+U+202E, U+2060 to U+2064, U+2066 to U+2069, U+FEFF), the variation selectors (U+FE00 to U+FE0F, U+E0100 to U+E01EF)
+and the tag characters (U+E0000 to U+E007F), which can spell an instruction that an agent reads and a person does not
+see. The uses that are ordinary text are allowed: a byte order mark at the start of a file; a zero-width joiner
+between two emoji (a person at a laptop); an emoji selector after an emoji or a symbol, and in a keycap (1, U+FE0F,
+U+20E3); a selector from the supplement right after a CJK ideograph; and tag characters inside a subdivision flag (the
+flag of England). Each hit prints as `path:line:column U+XXXX`, then the line with each hidden character shown as
+`<U+XXXX>`.
 A file that is not UTF-8 is refused too, unless its extension names a binary format (BINARY below): a scan cannot
 read hidden text in bytes it cannot decode.
 
@@ -57,44 +62,97 @@ VENDORED = [
 ]
 
 
-HIDDEN = re.compile("[\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]")
-
+# Characters that can hide text from a reader: zero-width characters, bidirectional controls, the byte order mark,
+# variation selectors (U+FE00-FE0F and the supplement U+E0100-E01EF) and Unicode tag characters (U+E0000-E007F),
+# which can spell an instruction an agent reads and a person does not see.
+HIDDEN = re.compile("[\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff\ufe00-\ufe0f"
+                    "\U000e0000-\U000e007f\U000e0100-\U000e01ef]")
+# A subdivision flag (England, Scotland, Wales): a black flag, 1 to 6 tag letters or digits, a cancel tag.
+FLAG = re.compile("\U0001f3f4[\U000e0030-\U000e0039\U000e0061-\U000e007a]{1,6}\U000e007f")
+# CJK unified ideographs (URO and extensions A to I), by code point: an ideographic variation sequence follows one.
+CJK = ((0x3400, 0x4DBF), (0x4E00, 0x9FFF), (0x20000, 0x2A6DF), (0x2A700, 0x2EE5F), (0x30000, 0x323AF))
 
 BINARY = (".woff2", ".woff", ".ttf", ".otf", ".mp3", ".wav", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico",
           ".pdf", ".mp4", ".webm", ".zip")
 
 
 def emoji(c):
-    return unicodedata.category(c) in ("So", "Sk") or c == "\ufe0f"
+    """A character that is part of an emoji: pictographs, symbols and dingbats, skin tones, and the emoji selector."""
+    o = ord(c)
+    return o >= 0x1F000 or 0x2300 <= o <= 0x23FF or 0x2600 <= o <= 0x27BF or 0x2B00 <= o <= 0x2BFF or c == "\ufe0f"
+
+
+def allowed(text, i, c, inflag):
+    """The uses of a hidden character that are ordinary text."""
+    prev = text[i - 1] if i else ""
+    nxt = text[i + 1] if i + 1 < len(text) else ""
+    if c == "\ufeff":
+        return i == 0                                          # a byte order mark at the start
+    if c == "\u200d":
+        return bool(prev) and bool(nxt) and emoji(prev) and emoji(nxt)   # a joiner inside an emoji
+    if c in "\ufe0e\ufe0f":                                    # text or emoji presentation
+        if prev in "0123456789#*":
+            return nxt == "\u20e3"                             # a keycap
+        return bool(prev) and (emoji(prev) or unicodedata.category(prev) == "So")
+    if 0xE0100 <= ord(c) <= 0xE01EF:                           # an ideographic variation sequence
+        return bool(prev) and any(a <= ord(prev) <= b for a, b in CJK)
+    if 0xE0000 <= ord(c) <= 0xE007F:
+        return inflag                                          # inside a subdivision flag
+    return False
 
 
 def hidden(data, path="x.txt"):
-    """Each (line, what) of a character that can hide text, in a file's bytes. A file that is not UTF-8 is one hit,
-    `(1, "not UTF-8")`, unless its path ends with a binary extension."""
+    """Each (line, column, what) of a character that can hide text, in a file's bytes; the column is 1-based and
+    counts code points. A file that is not UTF-8 is one hit, `(1, 1, "not UTF-8")`, unless its path ends with a
+    binary extension."""
     try:
         text = data.decode("utf-8")
     except UnicodeDecodeError:
-        return [] if path.lower().endswith(BINARY) else [(1, "not UTF-8")]
+        return [] if path.lower().endswith(BINARY) else [(1, 1, "not UTF-8")]
+    inflag = set()
+    for m in FLAG.finditer(text):
+        inflag.update(range(m.start(), m.end()))
     out = []
     for m in HIDDEN.finditer(text):
         i, c = m.start(), m.group()
-        if c == "\ufeff" and i == 0:
+        if not allowed(text, i, c, i in inflag):
+            line_start = text.rfind("\n", 0, i) + 1
+            out.append((text.count("\n", 0, i) + 1, i - line_start + 1, f"U+{ord(c):04X}"))
+    return out
+
+
+def show(rel, data, hits, limit=20, width=160):
+    """The printed form of a file's hits: one `path:line:column U+XXXX` header per hit, then the line with every hit
+    on it shown as <U+XXXX>, cut to `width` characters around the first; at most `limit` hits per file."""
+    lines = data.decode("utf-8", "replace").split("\n")
+    out, shown = [], set()
+    for line, col, what in hits[:limit]:
+        out.append(f"HIDDEN: {rel}:{line}:{col} {what}")
+        if what == "not UTF-8" or line in shown:
             continue
-        if c == "\u200d" and 0 < i < len(text) - 1 and emoji(text[i - 1]) and emoji(text[i + 1]):
-            continue
-        out.append((text.count("\n", 0, i) + 1, f"U+{ord(c):04X}"))
+        shown.add(line)
+        text = "".join(f"<U+{ord(ch):04X}>" if HIDDEN.match(ch) else ch for ch in lines[line - 1])
+        start = max(0, text.find("<U+") - width // 2)
+        cut = text[start:start + width]
+        out.append("    " + ("..." if start else "") + cut + ("..." if start + width < len(text) else ""))
+    if len(hits) > limit:
+        out.append(f"    ... {len(hits) - limit} more in {rel}")
     return out
 
 
 def scan():
     """Search every file of every skill in .agents/skills/. True when none holds a hidden character."""
     base = ROOT / ".agents" / "skills"
-    hits = [f"{p.relative_to(ROOT).as_posix()}:{line} {cp}" for p in sorted(base.rglob("*"))
-            if p.is_file() and not p.is_symlink() for line, cp in hidden(p.read_bytes(), p.name)]
-    for h in hits:
-        print("HIDDEN: " + h)
-    print(f"scanned {sum(1 for p in base.rglob('*') if p.is_file())} files, {len(hits)} hidden characters")
-    return not hits
+    files = [p for p in sorted(base.rglob("*")) if p.is_file() and not p.is_symlink()]
+    total = 0
+    for p in files:
+        data = p.read_bytes()
+        hits = hidden(data, p.name)
+        total += len(hits)
+        for line in show(p.relative_to(ROOT).as_posix(), data, hits):
+            print(line)
+    print(f"scanned {len(files)} files, {total} hidden characters")
+    return not total
 
 
 def selftest():
@@ -108,6 +166,15 @@ def selftest():
         ("\U0001f469\U0001f3fd\u200d\U0001f4bb".encode(), False),  # a person at a laptop: a joiner between emoji
         ("a\u200db".encode(), True),                      # a joiner between letters
         ("line one\nline \u2066two".encode(), True),      # bidirectional isolate, on line 2
+        ("say \U000e0069\U000e0067\U000e006e".encode(), True),                       # tag letters after text
+        ("\U0001f3f4\U000e0067\U000e0062\U000e0065\U000e006e\U000e0067\U000e007f".encode(), False),  # flag of England
+        ("a\U000e0100".encode(), True),                                              # a selector after a letter
+        ("\u845b\U000e0100".encode(), False),                                        # an ideographic variation sequence
+        ("1\ufe0f\u20e3".encode(), False),                                            # a keycap
+        ("a\ufe0f".encode(), True),                                                   # an emoji selector after a letter
+        ("\u2764\ufe0f\u200d\U0001f525".encode(), False),                            # heart on fire
+        ("a\ufe00".encode(), True),                                                   # VS1 after a letter
+        ("\u2500\u200d\u2500".encode(), True),                                         # a joiner between box lines
     ]
     wrong = 0
     for data, want in cases:
@@ -141,10 +208,19 @@ def selftest():
         wrong += 1
         print("selftest wrong: --ref=abc --check browser-harness parsed wrongly")
     globals()["get"], sys.argv = real_get, real_argv
-    if hidden("line one\nline \u2066two".encode()) != [(2, "U+2066")]:
+    if hidden("line one\nline \u2066two".encode()) != [(2, 6, "U+2066")]:
         wrong += 1
-        print("selftest wrong: the line number or the code point of a hit is wrong")
-    print(f"selftest: {len(cases) + 4 + 9 + 1 + 1} cases, {wrong} wrong")
+        print("selftest wrong: the line, column or code point of a hit is wrong")
+    shown = show("x.md", "ok\nab\u202ecd\u200bef".encode(), hidden("ok\nab\u202ecd\u200bef".encode()))
+    if shown != ["HIDDEN: x.md:2:3 U+202E", "    ab<U+202E>cd<U+200B>ef", "HIDDEN: x.md:2:6 U+200B"]:
+        wrong += 1
+        print(f"selftest wrong: the printed form is {shown!r}")
+    real = [p for p in (ROOT / ".agents" / "skills").rglob("*") if p.is_file() and not p.is_symlink()
+            and hidden(p.read_bytes(), p.name)]
+    if real:
+        wrong += 1
+        print(f"selftest wrong: the copied skills here must scan clean, but {real[0]} has a hit")
+    print(f"selftest: {len(cases) + 4 + 9 + 1 + 1 + 2} cases, {wrong} wrong")
     return not wrong
 
 
@@ -318,10 +394,10 @@ def main():
         if v["licence"]:
             want[v["licence"]] = read(v["licence"])
         want["SOURCE.md"] = source_md(v, sha, date).encode("utf-8")
-        hits = [f"{rel}:{line} {cp}" for rel, b in sorted(want.items()) for line, cp in hidden(b, rel)]
+        hits = [line for rel, b in sorted(want.items()) for line in show(rel, b, hidden(b, rel))]
         if hits:
             sys.exit(f"{v['name']}: {v['repo']}@{sha[:8]} holds characters that can hide text; nothing of it was "
-                     "written. Read each line before you copy this commit:\n  " + "\n  ".join(hits))
+                     "written. Read each line before you copy this commit:\n" + "\n".join(hits))
         old = {p.relative_to(dest).as_posix() for p in dest.rglob("*") if p.is_file()} if dest.exists() else set()
         changed = sorted(r for r, b in want.items() if not (dest / r).exists() or (dest / r).read_bytes() != b)
         for rel in sorted(old - set(want)):
