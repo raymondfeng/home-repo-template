@@ -132,6 +132,37 @@ manual diff, the time it took, and what was kept, skipped and hard. Build the up
 happens more than once: a documented earlier transfer, or a concrete next one. If no real customized copy exists by
 2027-03-01, the updater stays deferred. A throwaway repository from check 1 never counts as the pilot.
 
+**The pilot result (2026-12-01): the need recurs, and the engine as specified would block most of it.**
+
+- *The copy.* `DeepMorphAI/raymond-home` (private), made with "Use this template" on 2026-11-16, 1,071 commits since.
+  Its base, found by tree as check 1 describes, is template commit `41a77e0`.
+- *An earlier transfer.* On 2026-11-22 the four template commits `a507f08`, `3ae54ec`, `06a69f1` and `5b26ff1` were
+  copied into it by hand about 15 minutes after each landed (its `49fe5bc`, `c66f017`, `14d5f52`, `3a19231`: same
+  messages, same author times). With this pilot, that is two transfers in two weeks: the stop rule's evidence is met.
+- *The fix.* Template commits `c819b23`, `323ef34`, `3085a73`, `a6990e8` and `ea0220d`, code and rules only, taken on
+  branch `template-port-2026-12-01` as commit `79d9ec9`, not merged. Seven files: `update-skills.py`,
+  `check-pointers.py`, `.gitignore`, `AGENTS.md`, `README.md`, and the `capture-sync` and `setup-repo` skills.
+- *The time.* About two minutes for the agent from the worktree to the commit, after about ten minutes of finding the
+  base and the earlier transfer. A person doing it by hand was not timed.
+- *Kept.* The copy's six extra copied skills in `VENDORED`, its Cloud Run rows in `README.md`, its own stop rules in
+  `AGENTS.md`. *Skipped.* The template's docs and generated hub files, which an update never takes.
+- *Checks after the port.* `update-skills.py` selftest 34 cases and a scan of 773 files with 0 hits (the copy's
+  extra skills included); `check-pointers.py` selftest 18 cases, and the real run 5 pointers with 0 failures;
+  the hub check, the deploy hook test and the credential scan pass.
+- *Hard, 1: cherry-picking failed.* Each of the five commits conflicted on `README.md` alone, and the third on six
+  files. Merging each file from its base to the template's tip with `git merge-file` worked: five of seven files had no
+  conflict, and `README.md` had two, resolved by hand.
+- *Hard, 2: one base is not enough.* The 2026-11-22 transfer moved some files to `5b26ff1` and left the rest at
+  `41a77e0`. A single `commit` line cannot say that; the merge needed the right base per file.
+- *Hard, 3: "replace when unchanged, else block" would have blocked 9 of the 14 changed files.* `update-skills.py`
+  differs from its base only by the copy's `VENDORED` entries, an owner value not yet moved out. `AGENTS.md` and
+  `README.md` hold owner text that no planned move takes out (the copy's own stop rules, its own script rows), so they
+  would block on every update.
+
+What this changes, for the owner to decide: the gate dropped the three-way merge (gate decision uc1a). On this copy, a
+per-file three-way merge that stops on any conflict did the work the block engine could not. A next revision should
+weigh that engine, with a per-file base, against finishing the owner-value moves first.
+
 ## Deferred
 
 - The updater itself, `.template-version`, and the moves in "Where each owner value lives": until the pilot.
