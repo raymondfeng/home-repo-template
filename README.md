@@ -75,7 +75,7 @@ against the archive, and every meeting becomes a record with its decisions and i
 | `.agents/skills/hyperframes`, `hyperframes-cli`, `hyperframes-registry`, `media-use` | Copies of four HyperFrames skills (Apache-2.0, HeyGen): how to write a video as HTML and render it. About 3.7 MB |
 | `.agents/skills/ppt-master` | A trimmed copy of the ppt-master skill (MIT, Hugo He): the scripts that check a deck and export it. About 12 MB |
 | `.agents/skills/browser-harness` | A copy of the browser-harness skill (MIT, Browser Use): how the agent controls a real browser. The command itself is installed separately |
-| `scripts/update-skills.py` | Refreshes each copied skill from its upstream repo at one commit, and reports when a copy is behind. It never commits |
+| `scripts/update-skills.py` | Refreshes each copied skill from its upstream repo at one commit, and reports when a copy is behind. It refuses a copy that holds a character which can hide text, and it never commits |
 | `.agents/skills/deploy-site` | Deploy the site to a Cloudflare Worker through its gates. `RULES.md` holds the one-time setup and the rule behind each gate |
 | `scripts/deploy.sh` | The deploy chain: a dist pinned to HEAD, the gates, the upload with the `cf` CLI to one Worker with static assets, and the Access check. A dry run unless given `--deploy` |
 | `scripts/build-hub.py` | The hub generator. It writes `index.html` (counts, start here, what's new), `docs.html` (every doc and report, with type and age filters, a sort and full-text search), `changelog.html` (one row per deploy), `404.html` and `search-index.json` |
@@ -183,10 +183,13 @@ To update a copied skill:
 ```bash
 python3 -I scripts/update-skills.py --check   # is the copy behind upstream?
 python3 -I scripts/update-skills.py           # fetch the newest upstream commit and rewrite the copy
+python3 -I scripts/update-skills.py --scan    # search every skill here for characters that can hide text
 git diff .agents/skills/                      # read it: a skill is instructions that the agent follows
 ```
 
-The script never commits, so an upstream change reaches your agent only after you have read it. To copy in another
+The script never commits, so an upstream change reaches your agent only after you have read it. A zero-width
+character or a bidirectional control can hide a line from that reading, so the script refuses a copy that holds one,
+and writes nothing of it. To copy in another
 skill the same way, add one entry to `VENDORED` at the top of the script.
 
 ## Left out on purpose

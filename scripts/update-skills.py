@@ -5,15 +5,22 @@
     python3 -I scripts/update-skills.py --check    # exit 1 if a copy is behind upstream; change nothing
     python3 -I scripts/update-skills.py --ref SHA  # copy from this commit instead of the newest one
     python3 -I scripts/update-skills.py NAME ...   # only these skills, by folder name (with any option above)
+    python3 -I scripts/update-skills.py --scan     # search every skill in .agents/skills/ for hidden characters; offline
+    python3 -I scripts/update-skills.py --selftest # prove the search finds a planted character and passes an emoji
 
 A copied skill is a set of instructions that the agent follows, so an update is a change to read, not to trust. This
 script never commits. After it runs: read `git diff`, then commit the folder by its path. Each copy keeps the
 upstream licence file beside it, and SOURCE.md records the commit it came from.
 
+A copy that holds a character which can hide text from a reader is refused, and nothing of that skill is written. The
+characters are the zero-width ones, the bidirectional controls and the byte order mark (U+200B to U+200F, U+202A to
+U+202E, U+2060 to U+2064, U+2066 to U+2069, U+FEFF). Two uses are allowed: a byte order mark at the start of a file,
+and a zero-width joiner between two emoji, which is how an emoji such as a person at a laptop is written.
+
 The script reads the upstream archive in memory and writes only regular files from the one folder it names. A
 symlink in the archive is followed only when its target is inside the same archive. It needs Python 3 and network
 access to github.com, and nothing else."""
-import io, json, pathlib, posixpath, re, sys, tarfile, urllib.request
+import io, json, pathlib, posixpath, re, sys, tarfile, unicodedata, urllib.request
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 # name: the folder under .agents/skills/ · repo: owner/name on GitHub · path: the skill's folder in that repo ·
@@ -42,6 +49,67 @@ VENDORED = [
               "runs through `npx hyperframes` and needs Node, Chrome and `ffmpeg`. Use them through the `make-video` skill.")
     for n in ("hyperframes", "hyperframes-cli", "hyperframes-registry", "media-use")
 ]
+
+
+HIDDEN = re.compile("[\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]")
+
+
+def emoji(c):
+    return unicodedata.category(c) in ("So", "Sk") or c == "\ufe0f"
+
+
+def hidden(data):
+    """Each (line, code point) of a character that can hide text, in a file's bytes. A file that is not UTF-8 has none."""
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        return []
+    out = []
+    for m in HIDDEN.finditer(text):
+        i, c = m.start(), m.group()
+        if c == "\ufeff" and i == 0:
+            continue
+        if c == "\u200d" and 0 < i < len(text) - 1 and emoji(text[i - 1]) and emoji(text[i + 1]):
+            continue
+        out.append((text.count("\n", 0, i) + 1, f"U+{ord(c):04X}"))
+    return out
+
+
+def scan():
+    """Search every file of every skill in .agents/skills/. True when none holds a hidden character."""
+    base = ROOT / ".agents" / "skills"
+    hits = [f"{p.relative_to(ROOT).as_posix()}:{line} {cp}" for p in sorted(base.rglob("*"))
+            if p.is_file() and not p.is_symlink() for line, cp in hidden(p.read_bytes())]
+    for h in hits:
+        print("HIDDEN: " + h)
+    print(f"scanned {sum(1 for p in base.rglob('*') if p.is_file())} files, {len(hits)} hidden characters")
+    return not hits
+
+
+def selftest():
+    """Each case is some bytes and whether the search must find a hidden character in them."""
+    cases = [
+        ("plain text".encode(), False),
+        ("a\u200bb".encode(), True),                      # zero-width space between letters
+        ("run \u202ecod.exe".encode(), True),              # right-to-left override
+        ("\ufeffstarts with a byte order mark".encode(), False),
+        ("x\ufeffy".encode(), True),                      # byte order mark inside the text
+        ("\U0001f469\U0001f3fd\u200d\U0001f4bb".encode(), False),  # a person at a laptop: a joiner between emoji
+        ("a\u200db".encode(), True),                      # a joiner between letters
+        ("line one\nline \u2066two".encode(), True),      # bidirectional isolate, on line 2
+        (b"\xff\xfe not utf-8", False),
+    ]
+    wrong = 0
+    for data, want in cases:
+        got = hidden(data)
+        if bool(got) != want:
+            wrong += 1
+            print(f"selftest wrong: wanted {'a hit' if want else 'no hit'}, got {got!r}, for {data!r}")
+    if hidden("line one\nline \u2066two".encode()) != [(2, "U+2066")]:
+        wrong += 1
+        print("selftest wrong: the line number or the code point of a hit is wrong")
+    print(f"selftest: {len(cases) + 1} cases, {wrong} wrong")
+    return not wrong
 
 
 def get(url):
@@ -139,6 +207,10 @@ def pinned(dest):
 
 def main():
     args = sys.argv[1:]
+    if "--selftest" in args:
+        sys.exit(0 if selftest() else 1)
+    if "--scan" in args:
+        sys.exit(0 if scan() else 1)
     check = "--check" in args
     ref = args[args.index("--ref") + 1] if "--ref" in args else "HEAD"
     names = [a for i, a in enumerate(args) if not a.startswith("--") and (i == 0 or args[i - 1] != "--ref")]
@@ -169,6 +241,10 @@ def main():
         if v["licence"]:
             want[v["licence"]] = read(v["licence"])
         want["SOURCE.md"] = source_md(v, sha, date).encode("utf-8")
+        hits = [f"{rel}:{line} {cp}" for rel, b in sorted(want.items()) for line, cp in hidden(b)]
+        if hits:
+            sys.exit(f"{v['name']}: {v['repo']}@{sha[:8]} holds characters that can hide text; nothing of it was "
+                     "written. Read each line before you copy this commit:\n  " + "\n  ".join(hits))
         old = {p.relative_to(dest).as_posix() for p in dest.rglob("*") if p.is_file()} if dest.exists() else set()
         changed = sorted(r for r, b in want.items() if not (dest / r).exists() or (dest / r).read_bytes() != b)
         for rel in sorted(old - set(want)):
