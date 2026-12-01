@@ -5,6 +5,7 @@
     python3 -I scripts/update-template.py --check      # exit 1 if the template is ahead of this copy; changes nothing
     python3 -I scripts/update-template.py --show PATH  # the template's change and your change to one file, apart
     python3 -I scripts/update-template.py --continue   # after you resolved the blocked files in the staging worktree
+    python3 -I scripts/update-template.py --keep PATH  # resolve one blocked file by keeping your version
     python3 -I scripts/update-template.py --apply      # bring the reviewed update into the checkout's index
     python3 -I scripts/update-template.py --abort      # drop the staged update; the checkout is as it was
     python3 -I scripts/update-template.py --selftest   # prove each case on throwaway repos
@@ -67,11 +68,31 @@ class Stop(Exception):
 
 
 def git(*args, cwd=".", ok=(0,), data=None, text=True, timeout=None):
-    env = dict(os.environ, GIT_TERMINAL_PROMPT="0", LC_ALL="C")
+    env = dict(os.environ, GIT_TERMINAL_PROMPT="0", LC_ALL="C", GIT_LITERAL_PATHSPECS="1")
     r = subprocess.run(["git", *args], cwd=cwd, capture_output=True, input=data, text=text, env=env, timeout=timeout)
     if r.returncode not in ok:
         raise RuntimeError(f"git {' '.join(args)}: {r.stderr.strip() if text else r.stderr.decode(errors='replace')}")
     return r.stdout if not text else r.stdout.rstrip("\n")
+
+
+def names(*args, cwd="."):
+    """The NUL-separated paths a git command prints with -z."""
+    return [n.decode() for n in git(*args, cwd=cwd, text=False).split(b"\0") if n]
+
+
+def blob_sha(data):
+    import hashlib
+    return hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
+
+
+def on_disk(root, path):
+    """(mode, bytes) of a path in a work tree, or None."""
+    f = Path(root) / path
+    if f.is_symlink():
+        return ("120000", os.readlink(f).encode())
+    if f.is_file():
+        return ("100755" if os.access(f, os.X_OK) else "100644", f.read_bytes())
+    return None
 
 
 def git_path(name):
@@ -110,7 +131,9 @@ def read_version(root):
         if not words or words[0].startswith("#"):
             continue
         key = words[0]
-        if key in ("repo", "commit") and len(words) == 2 and v[key] is None:
+        if key == "repo" and v["repo"] is None:
+            v["repo"] = line.strip()[4:].strip()
+        elif key == "commit" and len(words) == 2 and v[key] is None:
             v[key] = words[1]
         elif key == "skip" and len(words) == 2 and safe_path(words[1]):
             v["skip"].append(words[1])
@@ -174,24 +197,31 @@ def start_commit(newest, given):
                "commit. Name the template commit this copy started from: --from <sha>")
 
 
-def file_base(path, start, newest, copy_blobs):
-    """The newest template commit after `start` whose version of `path` (its mode and content) appears in this copy's
-    history of it: the history of HEAD only, so an unmerged branch never counts."""
+def file_base(path, start, newest, copy_entries):
+    """The template commit a copy's file last came from: walk this copy's versions of `path` from the newest (its
+    history on HEAD only, so an unmerged branch never counts), and take the first one, by mode and content, that a
+    template commit after `start` has; the newest such commit. None found: `start`."""
     out = git("log", "--format=C %H", "--raw", "--no-abbrev", "--no-renames", f"{start}..{newest}", "--", path)
-    commit = None
+    where, commit = {}, None
     for line in out.splitlines():
         if line.startswith("C "):
             commit = line[2:]
         elif line.startswith(":"):
             f = line.split("\t", 1)[0].split()
-            if (f[1], f[3]) in copy_blobs:
-                return commit
-    return start
+            where.setdefault((f[1], f[3]), commit)
+    return next((where[e] for e in copy_entries if e in where), start)
 
 
-def copy_history(path):
+def copy_history(path, now):
+    """This copy's versions of a path as (mode, sha), newest first, starting with HEAD's."""
     out = git("log", "--format=", "--raw", "--no-abbrev", "--no-renames", "HEAD", "--", path)
-    return {(f[1], f[3]) for f in (line.split("\t", 1)[0].split() for line in out.splitlines() if line.startswith(":"))}
+    seen = [now] if now else []
+    for line in out.splitlines():
+        if line.startswith(":"):
+            f = line.split("\t", 1)[0].split()
+            if (f[1], f[3]) not in seen and f[3] != "0" * 40:
+                seen.append((f[1], f[3]))
+    return seen
 
 
 # ---- one file
@@ -213,6 +243,8 @@ def decide(path, mine, base, new, scan):
     take, add, remove, merged, blocked. final is (mode, bytes)."""
     if mine == new:
         return "same", None, ""
+    if any(e and e[0] == "160000" for e in (mine, base, new)):
+        return "blocked", None, "a submodule: take it by hand"
     if new is None:
         return ("remove", None, "") if mine == base else ("blocked", None, "the template deleted it and you changed it")
     if mine is None:
@@ -224,7 +256,7 @@ def decide(path, mine, base, new, scan):
     if base is None:
         return "blocked", None, "the template added this file and yours is different"
     kinds = {e[0] for e in (mine, base, new)}
-    if kinds & {"120000", "160000"}:
+    if "120000" in kinds:
         return "blocked", None, "a link or a submodule that both sides changed"
     mode = merge_mode(mine[0], base[0], new[0])
     datas = [blob(e[1]) for e in (mine, base, new)]
@@ -264,12 +296,24 @@ def hidden_scan():
     return getattr(mod, "hidden", None)
 
 
+def link_on_the_way(root, path):
+    """The first folder of a path that is a link in that work tree, or None."""
+    return next((str(d) for d in reversed(list(Path(path).parents)[:-1]) if (Path(root) / d).is_symlink()), None)
+
+
 def write_entry(root, path, final):
     """Write (mode, bytes) at path under root, or delete it when final is None."""
     target = Path(root) / path
+    link = link_on_the_way(root, path)
+    if link:
+        raise RuntimeError(f"refusing to write {path}: {link} is a link")
     if target.is_symlink() or target.is_file():
         target.unlink()
     if final is None:
+        parent = target.parent
+        while parent != Path(root) and parent.is_dir() and not any(parent.iterdir()):
+            parent.rmdir()
+            parent = parent.parent
         return
     target.parent.mkdir(parents=True, exist_ok=True)
     mode, data = final
@@ -351,42 +395,53 @@ def plan(args):
     mine_t, start_t, new_t = tree("HEAD"), tree(start), tree(newest)
     skips = (v or {}).get("skip", [])
     vend = vendored(mine_t, start_t, new_t)
-    paths = sorted(p for p in set(start_t) | set(new_t) if owned(p, skips, vend) and start_t.get(p) != new_t.get(p))
+    touched = set(names("log", "--format=", "--name-only", "-z", "--no-renames", f"{start}..{newest}"))
+    paths = sorted(p for p in set(start_t) | set(new_t) if owned(p, skips, vend)
+                   and (start_t.get(p) != new_t.get(p) or (p in touched and mine_t.get(p) != new_t.get(p))))
+    mine_dirs = {str(d) for p in mine_t for d in list(Path(p).parents)[:-1]}
     scan = hidden_scan()
     if scan is None:
         print("warning: update-skills.py is not beside this script, so the update is not scanned for characters that "
               "can hide text", file=sys.stderr)
     results, bases = [], {}
     for p in paths:
-        b = (v or {}).get("base", {}).get(p) or file_base(p, start, newest, copy_history(p) | (
-            {mine_t[p]} if p in mine_t else set()))
+        b = (v or {}).get("base", {}).get(p) or file_base(p, start, newest, copy_history(p, mine_t.get(p)))
         base_e = tree_entry(b, p, start_t if b == start else None)
         kind, final, reason = decide(p, mine_t.get(p), base_e, new_t.get(p), scan)
         if kind == "same":
             continue
+        way = next((str(d) for d in list(Path(p).parents)[:-1] if str(d) in mine_t), None)
+        if kind in ("add", "take", "merged") and way:
+            kind, final, reason = "blocked", None, f"your {way} is a file or a link where the template has a folder"
+        elif kind in ("add", "take", "merged") and p in mine_dirs:
+            kind, final, reason = "blocked", None, "you have a folder where the template has a file"
         if final and kind != "blocked" and scan and final[0] != "120000":
             hits = scan(final[1], p)
             if hits:
                 kind, reason = "blocked", "holds a character that can hide text: " + ", ".join(
                     f"line {h[0]} {h[-1]}" for h in hits[:5])
         bases[p] = b
-        results.append({"path": p, "kind": kind, "reason": reason})
-        results[-1]["final"] = final
+        results.append({"path": p, "kind": kind, "reason": reason, "final": final,
+                        "choice": kind == "blocked" and final is None})
     if not results and start == newest and v:
         git("update-ref", "-d", "refs/template-update/newest", ok=(0, 1))
         raise Stop("current", "this copy has the template's newest commit")
     wt = state_dir() / "worktree"
     git("worktree", "add", "--quiet", "--detach", str(wt), "HEAD")
-    state = {"format": FORMAT, "repo": repo, "start": start, "newest": newest, "head": git("rev-parse", "HEAD"), "phase": "staged",
-             "worktree": str(wt), "bases": bases,
-             "results": [{k: r[k] for k in ("path", "kind", "reason")} for r in results]}
+    try:
+        for r in results:
+            if r["final"] is not None or r["kind"] == "remove":
+                write_entry(wt, r["path"], r["final"])
+        done = [r["path"] for r in results if r["kind"] != "blocked"]
+        if done:
+            git("add", "-A", "-f", "--", *done, cwd=wt)
+    except Exception:
+        git("worktree", "remove", "--force", str(wt), ok=(0, 128))
+        raise
+    state = {"format": FORMAT, "repo": repo, "start": start, "newest": newest, "head": git("rev-parse", "HEAD"),
+             "phase": "staged", "worktree": str(wt), "bases": bases,
+             "results": [{k: r[k] for k in ("path", "kind", "reason", "choice")} for r in results]}
     save_state(state)
-    for r in results:
-        if r["final"] is not None or r["kind"] == "remove":
-            write_entry(wt, r["path"], r["final"])
-    done = [r["path"] for r in results if r["kind"] != "blocked"]
-    if done:
-        git("add", "-A", "--", *done, cwd=wt)
     summary(state)
     if any(r["kind"] == "blocked" for r in results):
         raise Stop("blocked", "")
@@ -400,8 +455,8 @@ def tree_entry(commit, path, cached):
     if not out:
         return None
     meta, _ = out.rstrip(b"\0").split(b"\t", 1)
-    mode, _, sha = meta.decode().split()
-    return (mode, sha)
+    mode, kind, sha = meta.decode().split()
+    return None if kind == "tree" else (mode, sha)  # a folder at that path is not a file
 
 
 def summary(state):
@@ -438,12 +493,17 @@ def cont(args):
             continue
         f = wt / r["path"]
         data = f.read_bytes() if f.is_file() and not f.is_symlink() else None
-        if data is not None and MARKER.search(data):
+        head, now = tree_entry("HEAD", r["path"], None), on_disk(wt, r["path"])
+        if r.get("choice") and (now and (now[0], blob_sha(now[1]))) == head:
+            left.append(f"{r['path']}: {r['reason']}. Choose: edit or delete it in the staging worktree, or keep "
+                        f"yours with {me()} --keep {r['path']}")
+        elif data is not None and MARKER.search(data):
             left.append(f"{r['path']}: conflict markers remain")
         elif data is not None and scan and scan(data, r["path"]):
             left.append(f"{r['path']}: still holds a character that can hide text")
         else:
-            git("add", "-A", "--", r["path"], cwd=wt)
+            if now is not None or head is not None or names("ls-files", "-z", "--", r["path"], cwd=wt):
+                git("add", "-A", "-f", "--", r["path"], cwd=wt)
             r["kind"], r["reason"] = "resolved", ""
     save_state(state)
     if left:
@@ -451,6 +511,24 @@ def cont(args):
         raise Stop("blocked", "")
     print(f"every blocked file is resolved. Read: git -C {wt} diff --cached, then {me()} --apply")
     raise Stop("staged", "")
+
+
+def keep(args):
+    """Resolve one blocked file with this copy's own version of it."""
+    state = need_state("staged")
+    wt, p = Path(state["worktree"]), args["keep"]
+    r = next((r for r in state["results"] if r["path"] == p and r["kind"] == "blocked"), None)
+    if r is None:
+        raise Stop("usage", f"{p} is not a blocked file of the staged update")
+    head = tree_entry("HEAD", p, None)
+    if head is not None or not link_on_the_way(wt, p):
+        write_entry(wt, p, None if head is None else (head[0], blob(head[1])))
+    if head is not None or names("ls-files", "-z", "--", p, cwd=wt):
+        git("add", "-A", "-f", "--", p, cwd=wt)
+    r["kind"], r["reason"] = "kept", "yours, kept"
+    save_state(state)
+    print(f"{p}: yours is kept. Run {me()} --continue when every blocked file is resolved")
+    raise Stop("blocked" if any(x["kind"] == "blocked" for x in state["results"]) else "staged", "")
 
 
 def need_state(phase):
@@ -469,31 +547,47 @@ def apply(args):
     wt = Path(state["worktree"])
     paths = [r["path"] for r in state["results"]]
     touch = paths + [VERSION]
-    if git("diff", "--cached", "--name-only"):
+    if names("diff", "--cached", "--name-only", "-z"):
         raise Stop("moved", "the checkout's index already has staged changes; commit or unstage them first, so the "
                    "update's commit holds only the update")
-    moved = git("diff", "--name-only", state["head"], "HEAD", "--", *touch)
-    dirty = git("status", "--porcelain", "--untracked-files=all", "--", *touch)
+    unreviewed = (names("diff", "--name-only", "-z", "--", *paths, cwd=wt)
+                  + names("ls-files", "--others", "-z", "--", *paths, cwd=wt)) if paths else []
+    if unreviewed:
+        raise Stop("moved", "the staging worktree has changes that are not in its index, so you have not read them in "
+                   f"`git -C {wt} diff --cached`. Stage them there with `git add`, read the diff, and --apply again")
+    moved = names("diff", "--name-only", "-z", state["head"], "HEAD", "--", *touch)
+    dirty = names("status", "--porcelain", "-z", "--ignored", "--untracked-files=all", "--", *touch)
     if moved or dirty:
-        raise Stop("moved", "these paths changed in the checkout since the update was staged; run --abort and stage "
-                   "it again:\n  " + "\n  ".join((moved + "\n" + dirty).split("\n")).strip())
+        raise Stop("moved", "these paths changed in the checkout since the update was staged, or an ignored file is "
+                   "in the way; run --abort and stage it again:\n  " + "\n  ".join(moved + dirty))
+    finals = {p: None for p in paths}
+    for rec in git("ls-files", "-s", "-z", "--", *paths, cwd=wt, text=False).split(b"\0") if paths else []:
+        if rec:
+            meta, path = rec.split(b"\t", 1)
+            mode, sha, _ = meta.decode().split()
+            finals[path.decode()] = (mode, blob(sha))
+    scan = hidden_scan()
+    hits = [p for p, f in finals.items() if scan and f and f[0] != "120000" and scan(f[1], p)]
+    if hits:
+        raise Stop("blocked", "characters that can hide text in: " + ", ".join(hits))
     v = read_version(".")
     write_version(wt / VERSION, state["repo"], state["newest"], v)
+    finals[VERSION] = ("100644", (wt / VERSION).read_bytes())
     state["phase"] = "applying"
-    state["applying"] = touch
+    state["applying"] = {p: None if f is None else blob_sha(f[1]) for p, f in finals.items()}
     save_state(state)
-    for p in touch:
-        src = wt / p
-        final = None
-        if src.is_symlink():
-            final = ("120000", os.readlink(src).encode())
-        elif src.is_file():
-            final = ("100755" if os.access(src, os.X_OK) else "100644", src.read_bytes())
-        write_entry(".", p, final)
-    present = [p for p in touch if os.path.lexists(p) or p in tree("HEAD")]
-    git("add", "-A", "--", *present)
-    staged = set(git("diff", "--cached", "--name-only", "--no-renames").split("\n")) - {""}
-    extra = staged - set(touch)
+    for i, (p, f) in enumerate(finals.items()):
+        if _FAIL_AFTER is not None and i == _FAIL_AFTER:
+            raise RuntimeError("selftest: stop in the middle of --apply")
+        if f is None and link_on_the_way(".", p):
+            continue  # nothing to remove: the path runs through a link of yours
+        write_entry(".", p, f)
+    head = tree("HEAD")
+    present = [p for p in finals if not link_on_the_way(".", p) and (os.path.lexists(p) or p in head)]
+    if present:
+        git("add", "-A", "-f", "--", *present)
+    staged = set(names("diff", "--cached", "--name-only", "-z", "--no-renames"))
+    extra = staged - set(finals)
     if extra:
         raise Stop("internal-error", f"paths staged that the update does not name: {sorted(extra)}")
     git("worktree", "remove", "--force", str(wt))
@@ -506,20 +600,30 @@ def apply(args):
     raise Stop("applied", "")
 
 
+_FAIL_AFTER = None  # the selftest sets it to stop --apply part way
+
+
 def abort(args):
     state = load_state()
     if not state:
         raise Stop("current", "no update is staged")
     if state["phase"] == "applying":
-        head = tree("HEAD")
-        paths = state["applying"]
-        git("reset", "--quiet", "--", *[p for p in paths if p in head] or ["."], ok=(0, 1))
-        for p in paths:
+        head, kept, index = tree("HEAD"), [], set(names("ls-files", "-z"))
+        for p, written in state["applying"].items():
+            if link_on_the_way(".", p):
+                continue  # --apply wrote nothing there: write_entry refuses a path through a link
+            now = on_disk(".", p)
+            if (None if now is None else blob_sha(now[1])) != written:
+                kept.append(p)
+                continue
             if p in head:
                 git("checkout", "HEAD", "--", p)
-            elif os.path.lexists(p):
-                git("rm", "--cached", "--quiet", "--ignore-unmatch", "--", p)
-                os.unlink(p)
+            else:
+                if p in index:
+                    git("rm", "--cached", "--quiet", "--", p)
+                write_entry(".", p, None)
+        if kept:
+            print("changed since --apply stopped, so left as they are: " + ", ".join(kept))
     if Path(state["worktree"]).exists():
         git("worktree", "remove", "--force", state["worktree"])
     git("worktree", "prune")
@@ -555,14 +659,14 @@ def usage(message=None):
 
 
 def parse(argv):
-    modes = {"--check", "--show", "--continue", "--apply", "--abort", "--selftest"}
+    modes = {"--check", "--show", "--keep", "--continue", "--apply", "--abort", "--selftest"}
     args, i = {}, 0
     while i < len(argv):
         a = argv[i]
         if a in ("--help", "-h"):
             usage()
         key, _, val = a.partition("=")
-        if key in ("--repo", "--from", "--show"):
+        if key in ("--repo", "--from", "--show", "--keep"):
             if not val:
                 i += 1
                 if i >= len(argv) or argv[i].startswith("-"):
@@ -579,8 +683,9 @@ def parse(argv):
         usage("choose one of " + ", ".join(sorted(chosen)))
     if "from" in args and not SHA.fullmatch(args["from"]):
         usage("--from needs a 40-character sha")
-    if "show" in args and not safe_path(args["show"]):
-        usage("--show needs a path from the root")
+    for k in ("show", "keep"):
+        if k in args and not safe_path(args[k]):
+            usage(f"--{k} needs a path from the root")
     return args
 
 
@@ -603,7 +708,8 @@ def run(argv):
         except FileExistsError:
             lock = None
             raise Stop("pending", f"another run holds {git_path('template-update.lock')}; if none is running, delete it")
-        action = next((f for k, f in (("continue", cont), ("apply", apply), ("abort", abort), ("show", show))
+        action = next((f for k, f in (("continue", cont), ("apply", apply), ("abort", abort), ("show", show),
+                                               ("keep", keep))
                        if k in args), plan)
         action(args)
     except Stop as s:
@@ -635,7 +741,7 @@ def selftest():
     saved = {k: os.environ.get(k) for k in env_keys}
     os.environ.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", GIT_AUTHOR_NAME="t",
                       GIT_AUTHOR_EMAIL="t@example.com", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@example.com")
-    tmp = tempfile.mkdtemp()
+    tmp = tempfile.mkdtemp(prefix="update template ")  # a space in every path
     out = []
 
     def check(name, got, want):
@@ -644,6 +750,11 @@ def selftest():
         if got != want:
             wrong += 1
             print(f"selftest wrong: {name}: wanted {want!r}, got {got!r}")
+            if out:
+                print("    last run printed: " + out[-1].strip().replace("\n", "\n    ")[-600:])
+            trace = Path(".git/template-update.trace")
+            if trace.exists():
+                print("    " + "\n    ".join(l for l in trace.read_text().strip().splitlines()[-9:] if "/Library/" not in l))
 
     def put(root, files):
         for p, data in files.items():
@@ -758,7 +869,7 @@ def selftest():
                    VERSION: f"repo {t}\nskip kept.md\n"})
         commit(t, {"bin.dat": ("100644", b"\0theirs"), "link": ("120000", b"CONTEXT.md"), "scripts/del.py": None,
                    "scripts/same.py": "s\n", "scripts/other.py": "theirs\n", "kept.md": "template k\n",
-                   "scripts/run.sh": ("100755", b"echo\n"), "scripts/a.py": "print('‮')\n"})
+                   "scripts/run.sh": ("100755", b"echo\n"), "scripts/a.py": "print('\u202e')\n"})
         quiet([])
         got = {r["path"]: r["kind"] for r in load_state()["results"]}
         check("kinds", got, {"bin.dat": "blocked", "link": "blocked", "scripts/del.py": "blocked",
@@ -796,6 +907,65 @@ def selftest():
                            (["--show", "../x"], "usage")):
             check(f"argv {argv}", quiet(argv), want)
         check("--check leaves no ref", git("for-each-ref", "refs/template-update"), "")
+
+        # 10. The second review's cases (Codex, 2026-12-01).
+        global _FAIL_AFTER
+        outside = Path(tmp) / "outside"
+        outside.mkdir()
+        t, c = new_pair("review", dict(base_files, **{"bin.dat": ("100644", b"\0a"), "f.md": "A\n",
+                                                     "tool/main.py": "m\n"}))
+        os.chdir(c)
+        os.symlink(outside, "tools")
+        Path(".gitignore").write_text("local.ini\n")
+        Path("local.ini").write_text("mine\n")
+        commit(c, {"bin.dat": ("100644", b"\0mine")})
+        commit(t, {"f.md": "B\n"})
+        commit(c, {"f.md": "B\n"})                                          # copied by hand
+        commit(t, {"f.md": "A\n", "tools/config": "x\n", "bin.dat": ("100644", b"\0theirs"),
+                   "scripts/caf\u00e9 [x].py": "u\n", "tool/main.py": None, "tool": "now a file\n"})
+        sub = git("rev-parse", "HEAD", cwd=t)
+        git("update-index", "--add", "--cacheinfo", f"160000,{sub},sub", cwd=t)
+        git("commit", "--quiet", "-m", "submodule", cwd=t)
+        Path(t, "local.ini").write_text("template\n")
+        git("add", "-f", "local.ini", cwd=t)
+        git("commit", "--quiet", "-m", "ini", cwd=t)
+        check("review: stage", quiet(["--repo", str(t)]), "blocked")
+        got = {r["path"]: r["kind"] for r in load_state()["results"]}
+        check("review: kinds", got, {"f.md": "take", "tools/config": "blocked", "bin.dat": "blocked", "sub": "blocked",
+                                     "scripts/caf\u00e9 [x].py": "add", "tool/main.py": "remove", "tool": "blocked",
+                                     "local.ini": "add"})
+        check("review: nothing written through a link", list(outside.iterdir()), [])
+        check("review: no markers means a choice", quiet(["--continue"]), "blocked")
+        for p in ("bin.dat", "tools/config", "sub", "tool"):
+            quiet(["--keep", p])
+        check("review: kept", quiet(["--continue"]), "staged")
+        wt = Path(load_state()["worktree"])
+        (wt / "f.md").write_text("edited after review\n")
+        check("review: unreviewed edit refused", (quiet(["--apply"]), "not in its index" in out[-1]), ("moved", True))
+        git("checkout", "--", "f.md", cwd=wt)
+        check("review: ignored file in the way", quiet(["--apply"]), "moved")
+        check("review: ignored file untouched", Path("local.ini").read_text(), "mine\n")
+        os.unlink("local.ini")
+        _FAIL_AFTER = 2
+        quiet(["--apply"])
+        _FAIL_AFTER = None
+        check("review: stopped part way", load_state()["phase"], "applying")
+        Path("f.md").write_text("an edit after the stop\n")
+        check("review: abort", quiet(["--abort"]), "current")
+        check("review: abort keeps a later edit", Path("f.md").read_text(), "an edit after the stop\n")
+        git("checkout", "--", "f.md")
+        check("review: abort restores the rest", (git("status", "--porcelain", "--untracked-files=all"),
+                                                  git("diff", "--cached", "--name-only")), ("", ""))
+        quiet(["--repo", str(t)])
+        for p in ("bin.dat", "tools/config", "sub", "tool", "local.ini"):
+            quiet(["--keep", p])
+        quiet(["--continue"])
+        Path("scripts/caf\u00e9 x.py").write_text("an untracked file a glob would match\n")
+        check("review: unicode path applied", (quiet(["--apply"]),
+                                               "scripts/caf\u00e9 [x].py" in names("diff", "--cached", "--name-only", "-z")),
+              ("applied", True))
+        git("commit", "--quiet", "-m", "take")
+        check("review: repo path with a space read back", quiet(["--check"]), "current")
 
         # 9. A copy whose first commit matches no template tree needs --from.
         t, c = new_pair("nobase", base_files)
