@@ -3,6 +3,7 @@
 
     python3 -I scripts/build-hub.py           # write the five files
     python3 -I scripts/build-hub.py --check   # exit 1 if any of them is not what this script would write
+    python3 -I scripts/build-hub.py --help    # this text; nothing is built or written. Any other argument exits 2
 
 - index.html: counts by type, the "Start here" list, and what is new.
 - docs.html: every tracked doc, report, published deck (`docs/deck/*.pptx`) and published video (`docs/video/*.mp4`), with type and age filters, a sort, and search. `?type=read`, `?age=30`,
@@ -211,8 +212,15 @@ def build():
 
 
 def main():
+    args = sys.argv[1:]
+    if args in (["--help"], ["-h"]):
+        print(__doc__)
+        sys.exit(0)
+    if args not in ([], ["--check"]):
+        print(f"usage: python3 -I scripts/build-hub.py [--check | --help]; not {' '.join(args)!r}", file=sys.stderr)
+        sys.exit(2)
     files, n, d = build()
-    if sys.argv[1:] == ["--check"]:
+    if args == ["--check"]:
         stale = [f for f, want in files.items() if not (ROOT / f).exists() or (ROOT / f).read_text(encoding="utf-8") != want]
         if stale:
             print("stale: " + ", ".join(stale))
