@@ -191,14 +191,27 @@ gap is what an owner's `base` line closes.
 ## The build
 
 Version 1, `scripts/update-template.py`, was built on 2026-12-01 after the reopened design had an independent
-engineering review. Its `--selftest` runs 40 cases on throwaway repositories: a clean update (merge, take, add,
+engineering review, and fixed after a second review of the code (Codex). Its `--selftest` runs 54 cases on throwaway
+repositories, in a temporary path with a space: a clean update (merge, take, add,
 removal, owner files untouched), a conflict through `--continue`, `--abort`, a hand-copied file, binary files, links,
 modes, deletions, a `skip` line, a hidden character, a checkout that moved, a version file it cannot read, a template
-history that lost the last commit, the command line, and a copy with no base. Four deliberate breaks (the mode in the
-base search, the moved check, the conflict-marker check, the history search) each make it fail.
+history that lost the last commit, the command line, a copy with no base, and the second review's cases below. Each
+guard was broken on purpose once, and the selftest failed each time.
 
-On a throwaway clone of `raymond-home` it ran in about two seconds: 3 files taken, 5 merged, 2 blocked (`AGENTS.md`
-with 1 conflict region, `README.md` with 5), as the pilot predicted.
+On a throwaway clone of `raymond-home` it ran in about two seconds: 3 files taken, 2 merged, 2 blocked (`AGENTS.md`
+with 1 conflict region, `README.md` with 5), and the new updater itself added. Three more files merged to exactly the
+copy's own text, because the 2026-11-22 hand port had already brought those changes; they are reported as nothing to
+do. With the two blocked files kept (`--keep`), `--continue` and `--apply` staged 7 paths and `.template-version`, and
+the copy's updated scripts passed their selftests. The first run on the clone also blocked the updater's own file: its
+first version's selftest held a literal U+202E where an escape was meant. The scan of incoming template files caught
+what the template's own skill scan, which reads `.agents/skills/` only, could not.
+
+The second review found ten defects in the first version of the code, all fixed: it could write through a folder that
+is a link in the copy, and over an ignored file of the owner's; `--apply` copied the staging worktree's live files,
+not the reviewed index; `--abort` after an interrupted `--apply` reset unrelated staged work and overwrote later
+edits; `--continue` accepted a blocked file with no conflict markers untouched (now it needs an edit or `--keep PATH`);
+a template revert after a hand port was missed; paths were read as patterns and printed quoted; a submodule and a file
+replacing a folder crashed it; and a `repo` path with a space did not read back.
 
 Where it differs from the text above it, the review decided: no generator runs (finding 10: the staging worktree holds
 only committed docs); the fetch is full (finding 4: a filtered fetch needs a partial clone); the base search reads only

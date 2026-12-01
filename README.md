@@ -97,7 +97,7 @@ against the archive, and every meeting becomes a record with its decisions and i
    python3 -I scripts/check-quotes.py --all --plant    # must exit 1
    python3 -I scripts/credscan.py --controls           # controls 15/15
    python3 -I scripts/check-pointers.py --selftest     # 18 cases, 0 wrong
-   python3 -I scripts/update-template.py --selftest    # 40 cases, 0 wrong
+   python3 -I scripts/update-template.py --selftest    # 54 cases, 0 wrong
    python3 -I hooks/test-refuse-bare-deploy.py
    python3 -I scripts/build-hub.py --check             # the five generated hub files are current
    ```

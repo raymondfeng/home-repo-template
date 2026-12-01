@@ -269,6 +269,8 @@ def decide(path, mine, base, new, scan):
     merged, conflicts = merge_file(*datas)
     if conflicts:
         return "blocked", (mode, merged), f"{conflicts} conflicting region(s): both sides changed the same lines"
+    if merged == datas[0] and mode == mine[0]:
+        return "same", None, ""  # the template's change is in your file already
     return "merged", (mode, merged), ""
 
 
@@ -786,17 +788,18 @@ def selftest():
 
     lines = "".join(f"line {i}\n" for i in range(1, 21))
     base_files = {"AGENTS.md": lines, "scripts/a.py": "print(1)\n", "scripts/gone.py": "x\n", "docs/d.md": "doc\n",
-                  "README.md": "readme\n", "CONTEXT.md": "ctx\n",
+                  "README.md": "readme\n", "CONTEXT.md": "ctx\n", "scripts/c.md": lines,
                   "scripts/build-hub.py": ("100644", b"open('index.html','w').write('hub\\n')\n")}
     try:
         # 1. A clean update: a merge, a take, an add, a removal; docs/ and CONTEXT.md never move; checkout untouched.
         t, c = new_pair("clean", base_files)
         os.chdir(c)
         commit(c, {"AGENTS.md": lines.replace("line 2\n", "line 2 mine\n"), "CONTEXT.md": "my ctx\n",
-                   "docs/d.md": "my doc\n"})
+                   "docs/d.md": "my doc\n",
+                   "scripts/c.md": lines.replace("line 3\n", "line 3 t\n").replace("line 15\n", "line 15 mine\n")})
         new = commit(t, {"AGENTS.md": lines.replace("line 19\n", "line 19 template\n"), "scripts/a.py": "print(2)\n",
                          "scripts/new.py": "n\n", "scripts/gone.py": None, "docs/d.md": "template doc\n",
-                         "CONTEXT.md": "template ctx\n"})
+                         "CONTEXT.md": "template ctx\n", "scripts/c.md": lines.replace("line 3\n", "line 3 t\n")})
         before = git("status", "--porcelain")
         check("clean: --check behind", quiet(["--check", "--repo", str(t)]), "behind")
         check("clean: stage", quiet(["--repo", str(t)]), "staged")
