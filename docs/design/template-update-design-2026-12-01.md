@@ -1,179 +1,163 @@
 # Taking template changes into a copy: design (2026-12-01)
 
-**Status.** A draft for the owner. Nothing in it is built. It takes borrows DR1 and DR7 from the
-[devroot read](../landscape/devroot-read-2026-12-01.md), and leaves three questions open at the end.
+**Status.** A reviewed design. Nothing in it is built. It takes borrows DR1 and DR7 from the
+[devroot read](../landscape/devroot-read-2026-12-01.md). A review on 2026-12-01 (CEO, design, developer experience and
+engineering, each with two independent reviewers) changed its direction, and the owner accepted the changes at the
+final gate. This version replaces the first draft; the first draft's mechanisms are listed under "Superseded".
 
-**The problem.** The owner makes a Home Repo from this template, and `setup-repo` makes it the owner's own. After
-that, the template keeps changing: a new rule, a fixed script, a new check. The copy has no way to take those changes.
-`update-skills.py` refreshes the copied skills only. Today an owner who wants a template fix copies it by hand, or does
-without.
+**The problem.** The owner makes a Home Repo from this template, and `setup-repo` makes it the owner's own. After that,
+the template keeps changing: a new rule, a fixed script, a new check. A copy has no way to take those changes.
+`update-skills.py` refreshes the copied skills only. Today an owner who wants a template fix copies it by hand.
 
-**Done means.** In a copy made by `setup-repo` and then edited by the owner, one command takes every template change
-since the copy's template commit. After it runs:
+## Decisions at the gate
 
-- each change to a file the owner did not touch is in the copy;
-- each owner edit that does not overlap a template change is still in the copy;
-- each overlap is a conflict that names its file, and nothing is committed;
-- a path the owner deleted, such as the deck pipeline, is still deleted;
-- the generated files are rebuilt, not merged;
-- `.template-version` names the new template commit.
+- **Separate, don't mark.** Every value the owner sets moves out of template files into files the owner owns. Each
+  template file is then either untouched by the owner or deliberately taken over. An update can replace a template
+  file the owner never changed and stop at one the owner did. Markers inside shared files are dropped.
+- **Prove the need first.** The updater is built only after a pilot shows a recurring need (see "The pilot"). Until
+  then, the work is: the bugs the review found in shipped scripts (fixed on 2026-12-01), this spec, and a check of how
+  GitHub's "Use this template" copies a repository.
+- **Every conflict stops.** The updater never picks a side. A changed template file that the owner also changed stops
+  the run and names the file.
 
-A selftest over throwaway repos checks each of these six facts.
+## Where each owner value lives
 
-## How devroot does it
+Today `setup-repo` writes the owner's values into files the template also changes. Each value gets one owner file.
 
-`update-devroot` reads the template commit from `.devroot-version`. It fetches the template at that commit and at the
-newest one, commits the two in a temporary repo one after the other, and cherry-picks that one commit onto the copy
-with no commit of its own. That is a three-way merge of the whole template delta. A local edit survives unless it
-overlaps; a conflict stops the run, and `git reset --hard HEAD` undoes it. The read has the quotes.
+| Value | Today | Destination (owner-owned) | Read by |
+|---|---|---|---|
+| What this repo is; the fixed vocabulary | `AGENTS.md` | `CONTEXT.md` | agents, named in plain text by `AGENTS.md` |
+| Pointers to other repos | `AGENTS.md` "Other Repos" | `repos/*.md` | `check-pointers.py` (already reads it) |
+| The current deploy | `AGENTS.md` "Deployment and protection" | `DEPLOY-LEDGER.md` only | the deploy skill |
+| Changes to the rules | `AGENTS.md` sections | `OWNER-RULES.md` | agents, named in plain text by `AGENTS.md` |
+| Extra doc folders | `TYPES` in `scripts/build-hub.py`; the folder table in `AGENTS.md` | `site/types.json` | `build-hub.py` |
+| Copied skills the owner removed | `VENDORED` in `scripts/update-skills.py` | `skip` lines in `.template-version` | `update-skills.py` |
+| Which hooks run | `.claude/settings.json`, `.codex/hooks.json` | `site/hooks.json` (default: all on) | the hook script itself |
+| Deploy settings | the top of `scripts/deploy.sh` | `site/deploy.env` | `deploy.sh`, from `HEAD` |
 
-Its vault setup adds a second idea. It owns only the text between two markers in `vault/README.md`, compares that
-text with its template, and reports a difference as drift. The text outside the markers is the user's.
+After the move, `AGENTS.md`, the scripts, the hooks and the harness settings are wholly template-owned. `AGENTS.md`
+names `CONTEXT.md` and `OWNER-RULES.md` in plain text, because Codex reads only `AGENTS.md` and has no imports. A rule
+in `OWNER-RULES.md` cites the template rule it changes by a stable id that each template rule carries after its bold
+lead, such as `[rule:capture-1]`.
 
-## The design
+Two worked examples belong in the build: an owner who turns one hook off in `site/hooks.json` keeps that choice when a
+template fix changes the hook script; an owner who removed the deck skills keeps them removed when the template bumps
+`VENDORED`.
 
-### 1. The version file
+## The version file
 
-`setup-repo` writes `.template-version` at the root, in its first step, before it changes anything:
+`.template-version` sits at the root:
 
 ```
-repo git@github.com:raymondfeng/home-repo-template.git
+repo https://github.com/raymondfeng/home-repo-template.git
 commit <40-character sha>
 skip projects/
-skip video/
+skip .agents/skills/ppt-master/
 ```
 
-`repo` and `commit` name where the copy came from. Each `skip` line names a path the owner removed on purpose. Steps 7
-and 8 of `setup-repo` add a `skip` line for each path they delete, so a later update does not bring the deck or the
-video pipeline back.
+Only the updater writes the `repo` and `commit` lines. The owner may add or remove `skip` lines. A `skip` value is an
+exact path from the root; a trailing `/` makes it a folder; no globs. A `skip` line is also how an owner takes over a
+template file on purpose ("adopt mine"). Removing a `skip` line does not restore the skipped files; `--from <sha>`
+re-takes everything from a chosen commit.
 
-A copy made before this file existed has no version file. The script then finds its base in one of two ways:
+A copy with no version file finds its base in one of two ways. A clone or a fork shares the template's history, so the
+base is `git merge-base`. A copy made with "Use this template" shares no history, but its first commit has the
+template's tree, so the base is the newest template commit with that tree. Check 1 below tests that claim.
 
-- **A clone or a fork** shares the template's history. The base is `git merge-base` of the copy and the template.
-- **A copy made with "Use this template"** shares no history, but its first commit has the template's tree. The base
-  is the template commit whose tree hash equals the tree hash of the copy's first commit. This is exact, unlike
-  devroot's match by date.
+## The engine
 
-If neither way finds a base, the script stops and asks for `--from <sha>`.
+`scripts/update-template.py`, standard-library Python and git, like the other checks.
 
-### 2. What the update touches
+1. Fetch the template's default branch (`git ls-remote --symref`), in full when there is no `commit` line, with
+   `--filter=blob:none` otherwise. Pin the two commits as `refs/template-update/base` and `refs/template-update/newest`.
+2. List the template-owned files that changed between base and newest, less every `skip` path.
+3. For each, compare the copy's file with the base version. Unchanged: take the newest version. Changed: a blocker. A
+   file the template deleted and the owner changed: a blocker. A file the template added where the copy has a file or
+   a folder in the way: a blocker. Each blocker names the path and its remedies (keep yours with a `skip` line; take
+   the template's by reverting your change; move the file in the way).
+4. Write the result to a staging worktree under `git rev-parse --git-path template-update/worktree`, never to the
+   checkout. The owner reviews the diff there. No script from the template runs before the owner approves: not the
+   updater, not a generator, not a hook.
+5. On approval, run the template's generators in the staging worktree, bring exactly the approved paths and the
+   generated files into the checkout's index, refuse if any other path is staged, and write the `commit` line last.
+   The owner commits.
 
-Each path in the template falls in one of four classes. The script treats each class one way.
+The updater never commits. A lock file allows one run per checkout. Each step is journaled before it changes anything,
+so `--abort` can always put the checkout back.
 
-| Class | Paths | What the update does |
+**Inputs it does not trust.** `repo` must be an `https://` URL; every git call puts `--` before it. `--from` and
+`--to` must resolve to commits, and the target must descend from the base. `skip` paths must be relative, without
+`..`. Every git network call runs with `GIT_TERMINAL_PROMPT=0` and a timeout, so it can never stop at a password
+prompt.
+
+## Exit codes
+
+Every run ends with one line `STATE: <label>` on stdout. Diagnostics go to stderr.
+
+| Label | Code | Meaning |
 |---|---|---|
-| Template-owned | `scripts/`, `hooks/`, `md.html`, `hub.css`, `hub.js`, the repo's own skills under `.agents/skills/`, `.codex/`, `.claude/settings.json` | A three-way merge |
-| Mixed | `AGENTS.md`, `README.md`, `site/manifest.json` | A three-way merge, with markers (section 3) |
-| Owner-owned | `docs/`, `reports/`, `CONTEXT.md`, `DEPLOY-LEDGER.md`, `LICENSE`, every `skip` path | Left alone |
-| Owned by another tool | The generated files (`index.html`, `docs.html`, `changelog.html`, `404.html`, `search-index.json`, `docs/diagrams/`); the copied skills, which have a `SOURCE.md` | Left alone, then rebuilt or left to `update-skills.py` |
+| `current`, `staged`, `nothing-to-take` | 0 | Nothing to do, or the update is staged and waits for the owner's commit |
+| `behind`, `drift` | 1 | For `--check`: the template is ahead |
+| `usage`, `no-base` | 2 | A bad command line, or no base could be found (`--from <sha>`) |
+| `blocked` | 3 | A changed file the template also changed; nothing was written |
+| `rebuild-failed` | 5 | A generator failed in the staging worktree; `--abort` or fix and retry |
+| `pending` | 6 | An earlier run waits for review or `--abort` |
+| `fetch-failed` | 7 | Network, a redirect, or a base the template no longer has |
+| `bad-version-file` | 8 | `.template-version` has a line the updater cannot read |
+| `not-forward` | 9 | The target is not a descendant of the base |
+| `internal-error` | 70 | A crash; the trace is under `git rev-parse --git-path template-update.trace` |
 
-The constants at the top of `scripts/deploy.sh` are owner values in a template-owned file. A template change to a
-line near them would conflict. The fix is to move them out, to `site/deploy.env`, which is owner-owned. That move is
-the first step of the build.
+The recovery text for each code lives in `update-template.py --help`, which is template-owned. `docs/` is owner-owned
+and never reaches a copy.
 
-### 3. Markers in the mixed files (DR7)
+## Before the updater is built
 
-The three-way merge already keeps an owner edit that does not overlap. The markers do two more things. They say which
-side wins an overlap, and they let the script report drift without a merge.
+**Check 1: the tree match on a real "Use this template" copy.** Create a private repository from the template with
+`gh repo create --template`, compare the tree of its first commit with the tree of the template's published default
+branch, record both, then delete it. Record the template commit just before and just after the creation; if it moved,
+the check is inconclusive. Check first that the GitHub token can delete repositories. This touches the owner's GitHub
+account, so it runs only on the owner's word. The template's published branch is `origin/main`; local commits that
+are not pushed do not count.
 
-`AGENTS.md` gets markers around each part the template owns:
+**The pilot.** Take one real customized copy through one real template fix by hand. Record the copy, the fix, the
+manual diff, the time it took, and what was kept, skipped and hard. Build the updater only with evidence that this
+happens more than once: a documented earlier transfer, or a concrete next one. If no real customized copy exists by
+2027-03-01, the updater stays deferred. A throwaway repository from check 1 never counts as the pilot.
 
-```
-<!-- template:begin capture-discipline -->
-## Capture discipline
-...
-<!-- template:end capture-discipline -->
-```
+## Deferred
 
-Between the markers, the template's text is the rule, and an overlap is resolved toward the template unless the owner
-says otherwise. Outside the markers, the text is the owner's: "What this repo is", the pointer lines under "Other
-Repos", the vocabulary line under "Guardrails", and the "Current deploy" line.
-
-One `setup-repo` step writes inside a template region today. Step 4 records the owner's change to a stop rule in
-"When to keep going and when to stop". That change moves to a new owner section, "Owner's changes to the rules",
-outside every marker. A rule there overrides the template's rule of the same name.
-
-`--check` compares each marked region of the copy with the same region in the template at the copy's commit. A
-difference is drift: an owner's hand edit inside a template region. The script prints it and changes nothing.
-
-### 4. The merge
-
-The script is `scripts/update-template.py`. It needs Python 3 and git, like the other checks.
-
-1. Refuse to run on a dirty tree. The owner commits first.
-2. Read `.template-version`, or find the base (section 1).
-3. `git fetch` the template's newest commit on its default branch, and the base commit, into the copy. The fetch adds
-   objects only; it creates no branch.
-4. Build the delta: `git diff --binary --full-index <base> <newest>`, limited to the template-owned and mixed paths,
-   less every `skip` path. `--full-index` writes each blob's full hash, which the three-way apply needs.
-5. Apply it with `git apply --3way`. This is the same three-way merge as devroot's cherry-pick, without the
-   temporary repo, because the template's objects are now in the copy.
-6. On a conflict: list each file, leave the markers in place, and exit 1. `git reset --hard HEAD` undoes the run.
-7. Without a conflict: write the newest commit to `.template-version`, run `python3 -I scripts/build-hub.py` and
-   `python3 -I scripts/build-readme-diagram.py`, and print the files that changed.
-
-A trial on two throwaway repos, on 2026-12-01, checked steps 3 to 5 and the tree match. The template changed one
-line and the copy had filled a placeholder five lines below it. The diff applied cleanly with `git apply --3way`, and
-both changes were in the result. The copy's first commit had the same tree hash as the template commit it was made
-from.
-
-It never commits, like `update-skills.py`. The owner reads `git diff` and commits by path. A rule change reaches the
-agent only after the owner has read it.
-
-The default is a dry run that prints the range and the files the delta touches. `--apply` merges. This matches
-`deploy.sh`, which is a dry run unless given `--deploy`.
-
-### 5. The skill
-
-`setup-repo` gets two changes: step 0 writes `.template-version`, and "Later changes" gets a paragraph on taking
-template changes. The paragraph says to run the dry run, show the owner the range, run `--apply` on the owner's word,
-resolve each conflict with the owner, run the checks of step 14, and commit by path.
-
-## The steps, riskiest first
-
-Each step lands on its own and names its evidence.
-
-- [ ] **The base, for copies that exist today.** Write the two ways to find a base (section 1), with a selftest: a
-  clone, a "Use this template" copy, and a copy with neither. Evidence: the selftest output.
-- [ ] **The merge on a throwaway copy.** Make a copy at template commit A, run `setup-repo`'s edits by script (fill the
-  placeholders, delete `projects/`, edit one rule), then make template commit B that changes that rule, a script and a
-  deleted path. Run the merge. Evidence: the selftest checks each of the six facts under "Done means".
-- [ ] **Move the deploy constants** to `site/deploy.env`. Evidence: `bash scripts/deploy.sh` dry run prints the same
-  last line before and after.
-- [ ] **The markers** in `AGENTS.md`, and the owner section for rule changes. Evidence: `--check` reports no drift on
-  the template itself, and reports one planted edit inside a region.
-- [ ] **`setup-repo`** writes `.template-version` and its `skip` lines. Evidence: a dry run of steps 7 and 8 on a
-  scratch copy shows both lines.
-- [ ] **The docs.** `README.md` lists the script; `AGENTS.md` names `.template-version` among the files not to edit by
-  hand.
+- The updater itself, `.template-version`, and the moves in "Where each owner value lives": until the pilot.
+- Support for copies made before the updater (a bootstrap that runs the updater from the template): until such a copy
+  exists. When it is built, the owner reads the fetched script before it runs.
+- A scheduled check that tells an owner the template is ahead.
+- Shipping the template's skills and hooks as a plugin instead of as files.
 
 ## Alternatives weighed
 
-- **devroot's temporary repo.** It fetches two tarballs and needs no shared objects. It lost because `git fetch` puts
-  the template's objects in the copy at less cost, and `git apply --3way` then does the same merge.
-- **A git remote and `git merge`.** It lost because a "Use this template" copy has no shared history, and a merge of
-  unrelated histories conflicts on every file.
-- **Markers for the owner's text instead of the template's.** It lost on size. The owner's text is a few lines, but it
-  is spread through `AGENTS.md`. The template's sections are fewer and larger, and are easier to mark.
-- **No markers at all.** The three-way merge alone keeps a non-overlapping owner edit. It lost because it gives no
-  rule for an overlap and no way to see drift before a merge.
+- **Copier or cruft.** Both record the template commit and update with a three-way merge. They lost because they add
+  a pip dependency and a Jinja layer to a template whose checks need only Python's standard library. Copier's best
+  idea, that an owner's answers are recorded values rather than edited text, is the "Separate, don't mark" decision.
+- **A three-way merge of the whole template delta** (devroot's `update-devroot`, or `git apply --3way`). It lost once
+  owner values left template files: with nothing of the owner's inside a template file, replacing an unchanged file is
+  simpler and has no merge state to recover.
+- **Doing nothing.** An owner ports fixes by hand. This stays the default until the pilot shows a recurring need.
 
-## Risks
+## Superseded
 
-- **Every filled placeholder is an overlap waiting to happen.** If the template ever edits a placeholder line, every
-  copy conflicts there. The markers put those lines in owner regions, and the template must not edit an owner region.
-  This lands in the markers step.
-- **A template change to a generated file.** The template's own commits rebuild the hub. The delta leaves those files
-  out, and the script rebuilds them. This lands in the merge step.
-- **A private template.** The fetch then needs the owner's git credentials. This is open question 1.
-- **A rule change the owner did not expect.** The script never commits, and the skill shows the diff of `AGENTS.md`
-  first.
+The first draft of this design, and the review's amendments to it, specified mechanisms that the gate decisions
+replaced. They are listed so that a later reader does not rebuild them by mistake.
 
-## Open questions
+- Markers around template regions of `AGENTS.md` (`template:begin` / `template:end`), a drift report over them, and a
+  check that the template never edits text outside them (`--owner-regions`, with a commit-trailer exemption).
+- A three-way `git apply` of the template delta into the checkout, with a pending file recording a planned and an
+  applied stage, the checkout's HEAD at planning time (`start_head`), and a separate `--finish` step.
+- Owner rule changes, deck and video opt-outs, and doc folder rows kept inside `AGENTS.md`.
+- `README.md` and `site/manifest.json` as files shared by owner and template.
 
-1. Is the template repo public? If not, a copy fetches it with the owner's credentials, and a copy owned by someone
-   else cannot update at all.
-2. In a template region, does the template win an overlap by default, or does the owner decide each time? The design
-   says the template wins, with the owner's override in "Owner's changes to the rules".
-3. Should the deck and video pipelines, when kept, be template-owned? The design says yes, because they are scripts.
-   An owner who changed `build-deck.sh` for one deck would then see a conflict.
+## The review
+
+The review ran with gstack's `/autoplan` on 2026-12-01: four phases, a Claude reviewer and a Codex reviewer in each,
+and an owner gate. It found four bugs in scripts shipped the same day: `update-skills.py --help` and mistyped options
+fetched and rewrote every copied skill; a bare `--ref` crashed; a skill file that was not UTF-8 passed the
+hidden-character scan unread; and `check-pointers.py` took a folder inside a repository for a checkout. All four were
+fixed the same day, each with a selftest case that fails on the old code.
