@@ -119,6 +119,14 @@ the check is inconclusive. Check first that the GitHub token can delete reposito
 account, so it runs only on the owner's word. The template's published branch is `origin/main`; local commits that
 are not pushed do not count.
 
+**Check 1 result (2026-12-01): the claim holds.** The template's `main` was `ea0220d` (tree `f1a0c83`) before and after
+the creation, so the check is conclusive. The private copy `tree-match-check-20261201` had one commit, `2e4ee08`
+"Initial commit", with no parent and tree `f1a0c83`: the same tree, byte for byte, including the `.claude/skills`
+link. `git merge-base` between the copy and the template found nothing (exit 1), so a copy made this way cannot use the
+clone method. Searching the template's history for tree `f1a0c83` found exactly one commit, `ea0220d`, the right base.
+The copy was deleted the same day. One case is untested: a template commit whose tree repeats an earlier one (a
+revert), where the search finds several commits; the updater takes the newest.
+
 **The pilot.** Take one real customized copy through one real template fix by hand. Record the copy, the fix, the
 manual diff, the time it took, and what was kept, skipped and hard. Build the updater only with evidence that this
 happens more than once: a documented earlier transfer, or a concrete next one. If no real customized copy exists by
