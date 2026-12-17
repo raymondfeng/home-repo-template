@@ -41,8 +41,10 @@ owner only for decisions. Change nothing outside this repo.
    `scripts/lint-repo.py` (a doc in a folder that it does not name is refused), and an entry in `TYPES` in
    `scripts/build-hub.py`; a folder with no entry there still appears on the hub, with the type "Doc".
 6. **The worked example.** Ask whether to keep it for now. To remove it: delete
-   `docs/landscape/example-source-read-2026-01-01.md` and `docs/assets/example-source-2026-01-01/`, empty the list
-   in `scripts/quote-reads.json` to `[]`, and remove its path from `startHere` and `notes` in `site/manifest.json`.
+   `docs/landscape/example-source-read-2026-01-01.md` and `docs/assets/example-source-2026-01-01/`, and the template's
+   own read, `docs/landscape/devroot-read-2026-12-01.md` and `docs/assets/devroot-2026-12-01/`. Empty the list in
+   `scripts/quote-reads.json` to `[]`, and remove the example's path from `startHere` and `notes` in
+   `site/manifest.json`. Put all of it in one commit: the lint refuses a read that the list does not name.
 7. **Decks.** Ask whether the project will make slide decks. If not, delete `projects/`, `docs/deck/`,
    `scripts/build-deck.sh`, the `edit-deck` and `ppt-master` folders under `.agents/skills/`, the `ppt-master` entry in
    `scripts/update-skills.py`, the "Decks" section of `AGENTS.md`, and the deck's note in `site/manifest.json`: the
