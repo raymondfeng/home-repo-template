@@ -36,11 +36,12 @@ STAGED = [
 
 
 def run(checks):
-    failed = []
+    failed, skipped = [], 0
     reads = json.loads((ROOT / "scripts/quote-reads.json").read_text())
     for name, cmd, _, _ in checks:
         if name in NEED_READS and not reads:
             print(f"skip  {name:<19}         scripts/quote-reads.json lists no read")
+            skipped += 1
             continue
         t = time.time()
         r = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
@@ -50,7 +51,7 @@ def run(checks):
         if not ok:
             failed.append(name)
             print("\n".join("      " + l for l in (r.stdout + r.stderr).strip().splitlines()[-40:]))
-    return failed
+    return failed, skipped
 
 
 def main():
@@ -63,8 +64,8 @@ def main():
         print("usage: python3 -I scripts/check.py [--staged | --ci | --list]", file=sys.stderr)
         sys.exit(2)
     checks = STAGED if args == ["--staged"] else [c for c in CHECKS if args != ["--ci"] or c[3] == "all"]
-    failed = run(checks)
-    print(f"{len(checks) - len(failed)} of {len(checks)} checks pass" + (f"; failing: {', '.join(failed)}" if failed else ""))
+    failed, skipped = run(checks)
+    print(f"{len(checks) - len(failed) - skipped} of {len(checks)} checks pass" + (f", {skipped} skipped" if skipped else "") + (f"; failing: {', '.join(failed)}" if failed else ""))
     if failed and args == ["--staged"]:
         print("The commit is refused. Fix the finding; do not loosen the check. A failed check is a stop: report it with its output.")
     sys.exit(1 if failed else 0)
