@@ -16,7 +16,9 @@ import json, re, sys
 
 FLAGS = r"(?:\s+-{1,2}[\w-]+(?:[ =](?!deploy\b|workers\b|deployments\b|versions\b|create\b)[^\s;&|]+)?)*"
 RUNNER = r"(?:(?:npx|bunx|(?:pnpm|yarn|npm)\s+(?:dlx|exec))" + FLAGS + r"\s+)?"
-BARE = re.compile(r"(?:^|[;&|(`\n]|\$\(|(?:\s-[A-Za-z]*c|\beval)\s+[\"']|\bthen\b|\bdo\b|\belse\b|\bexec\b|\bsudo\b)\s*(?:\w+=\S*\s+)*"
+# Where a command can start. hooks/guard.py uses this too.
+START = r"(?:^|[;&|(`\n]|\$\(|(?:\s-[A-Za-z]*c|\beval)\s+[\"']|\bthen\b|\bdo\b|\belse\b|\bexec\b|\bsudo\b)\s*(?:\w+=\S*\s+)*"
+BARE = re.compile(START
                   + RUNNER + r"(?:\S*/)?cf(?:@\S+)?" + FLAGS
                   + r"\s+(?:deploy|workers" + FLAGS + r"\s+(?:deployments|versions)" + FLAGS + r"\s+create)(?![\w-])")
 

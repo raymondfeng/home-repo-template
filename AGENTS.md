@@ -11,8 +11,10 @@ a placeholder as a fact you do not have.
 
 `<One paragraph: what the company or project is, and that this repo is its record, not its product code.>`
 
-There is no test suite. The checks are the scripts under `scripts/` and the hooks under `hooks/`
-(wired for Claude Code in `.claude/settings.json` and for Codex in `.codex/hooks.json`). Seven
+A rule that a check can hold is not left to prose. `python3 -I scripts/check.py` runs every check, a commit runs the fast
+ones over the staged files, and `hooks/guard.py` refuses a command or asks the owner at the moment of the mistake. Run
+`check.py` before a commit that touches a script, a hook or the corpus. Read a refusal and do what it says. Never loosen
+a check to pass. The hooks are wired for Claude Code in `.claude/settings.json` and for Codex in `.codex/hooks.json`. Seven
 files are generated: `index.html`, `docs.html`, `changelog.html`, `404.html` and `search-index.json` by `build-hub.py`, and the
 two files under `docs/diagrams/` by `build-readme-diagram.py`. Never edit them by hand.
 To change what the hub says about a doc, edit the doc or `site/manifest.json`, then run `python3 -I scripts/build-hub.py`.
@@ -20,7 +22,8 @@ To change what the hub says about a doc, edit the doc or `site/manifest.json`, t
 ## Other Repos
 
 One line per repo: its name, what it is, its local path, its remote, the repos it uses, and a hint if it needs one.
-`python3 -I scripts/check-pointers.py` reads these lines, so keep each pointer on one line, in this order.
+`python3 -I scripts/check-pointers.py` reads these lines, so keep each pointer on one line, in this order. End the brackets of a public repo with `; public`, as
+in `(the plugin; public)`: the guard then asks the owner before a push or a GitHub write there.
 
 - `<product>` (`<what it is>`): `../<product>`. Clone from `<git remote>` if missing. Uses `<library>`. Read its `AGENTS.md` before changing it. Work there in a worktree, one per feature: `git -C ../<product> worktree add .worktrees/<name> -b <branch> origin/main`.
 - `<library>` (`<what it is>`): `../<library>`. Run `git fetch` first; the checkout is often behind.
@@ -48,7 +51,7 @@ word and its date: `<topic>-read-2026-01-31.md`.
 | `syncs/` | What was said in a meeting or a review? |
 | `plans/` | What do we build, and in what order? |
 | `design/` | How does a piece of the product work? |
-| `decisions/` | What did we decide, and why? |
+| `decisions/` | What did we decide, and why? A line under the title says what is still open for the owner; the lint gives its form |
 | `registers/` | Append-only shared lists |
 | `deck/` | What do we put in front of an audience? The published `.pptx` of each deck, and its narrative |
 | `video/` | The published file of each video |
@@ -82,8 +85,8 @@ Several sessions can work in this repo at once.
 - For doc work, stay on `main` and commit small and often. Use a worktree only for work that writes shared build
   output or binds a fixed port.
 - Before you edit a shared append list (`scripts/quote-reads.json`, a register), run `git log --oneline -5`.
-- Stage explicit paths. Never `git add -A`: it cannot tell your work from another session's.
-- Never stop a process by pattern. Start a server on a free port, keep its PID, and stop that PID.
+- Stage explicit paths, and name them again in the commit: `git commit -m ... -- <path> ...`. The sessions share one index.
+- Start a server on a free port, keep its PID, and stop that PID, never a pattern.
 
 ## When to keep going and when to stop
 
@@ -92,6 +95,9 @@ If a step does not need the owner's input, take it, and put the status note in t
 - a deploy, a `git push`, or any history rewrite;
 - deleting or overwriting a file you did not create in this session;
 - anything outside this repository: another repo's branch, an issue, a PR, an email.
+
+`hooks/guard.py` holds the ones a command can show. If a merge into `main` of another repo deploys it, name that repo on a
+line of its own here, `Repos that reach production:` and each name in backticks: the guard then asks before such a merge.
 
 A failed check is a stop. Report it with its output. End a long run with three headings: **Blocked on me**,
 **Changed**, **Found**.

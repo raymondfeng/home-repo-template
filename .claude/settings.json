@@ -7,6 +7,19 @@
      {
       "type": "command",
       "command": "python3 -I \"$CLAUDE_PROJECT_DIR/hooks/refuse-bare-deploy.py\""
+     },
+     {
+      "type": "command",
+      "command": "python3 -I \"$CLAUDE_PROJECT_DIR/hooks/guard.py\""
+     }
+    ]
+   },
+   {
+    "matcher": "Write|Edit|MultiEdit",
+    "hooks": [
+     {
+      "type": "command",
+      "command": "python3 -I \"$CLAUDE_PROJECT_DIR/hooks/guard.py\""
      }
     ]
    }

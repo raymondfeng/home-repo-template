@@ -15,7 +15,7 @@ owner only for decisions. Change nothing outside this repo.
 - Ask in rounds. Number each question, give your recommended answer, and word the question so that "yes" accepts it.
 - A step that the owner does not want is skipped, and you say so in the final report. Nothing here is required
   except steps 1 and 2.
-- Commit after each step, by explicit paths, with a message that says what the step set.
+- Commit after each step, by explicit paths (`git commit -m ... -- <path> ...`), with a message that says what the step set.
 
 ## The steps
 
@@ -26,7 +26,7 @@ owner only for decisions. Change nothing outside this repo.
    `git -C <path> log -1 --format=%cs`). Show the list with a recommendation for each: point at the ones with recent
    commits. For each repo the owner accepts, write one line under `AGENTS.md` → "Other Repos": its name, what it is,
    its local path, its remote, the repos it uses ("Uses `<name>`"; ask the owner, never guess), and a hint if it needs
-   one. Keep each pointer on one line. Remove the two placeholder lines, then run
+   one. End the brackets of a public repo with `; public`: `hooks/guard.py` reads it. Keep each pointer on one line. Remove the two placeholder lines, then run
    `python3 -I scripts/check-pointers.py`: it must report no failure. If this repo is public and a pointer names a
    private repo, say so before you go on: a doc about that repo's code must not be written here. Past about 20 repos,
    group the lines into one file per area under `repos/` and list the areas instead.
@@ -34,9 +34,11 @@ owner only for decisions. Change nothing outside this repo.
    them into `CONTEXT.md`. If the owner has none yet, leave the stub.
 4. **The fixed vocabulary and the rules.** Read `AGENTS.md` → "Guardrails" with the owner. Fill the last placeholder
    line or delete it. Ask whether any stop rule in "When to keep going and when to stop" should be stricter or looser
-   for this project, and record the answer with the owner's name and the date.
+   for this project, and record the answer with the owner's name and the date. Ask which repos deploy when a pull request
+   is merged into `main`, and name them on the `Repos that reach production:` line that the section describes.
 5. **The docs folders.** Show the table in `AGENTS.md` → "Where a doc goes". A folder the project will not use may
-   go: delete its row and its folder. For a new folder, add a row, the folder, and an entry in `TYPES` in
+   go: delete its row and its folder. For a new folder, add a row, the folder, an entry in `DOC_FOLDERS` in
+   `scripts/lint-repo.py` (a doc in a folder that it does not name is refused), and an entry in `TYPES` in
    `scripts/build-hub.py`; a folder with no entry there still appears on the hub, with the type "Doc".
 6. **The worked example.** Ask whether to keep it for now. To remove it: delete
    `docs/landscape/example-source-read-2026-01-01.md` and `docs/assets/example-source-2026-01-01/`, empty the list
@@ -66,23 +68,19 @@ owner only for decisions. Change nothing outside this repo.
    `python3 -I scripts/update-skills.py --check` and report whether the copied skill is behind upstream. Do not update
    it without the owner's word.
 12. **The hook.** If the owner does not deploy with `cf`, ask whether to remove the hook from
-   `.claude/settings.json` and `.codex/hooks.json`, or to change its pattern to the owner's deploy command. Run the hook's test after a change. Keep the session-start hook
-   (`hooks/session-start.py`): it reads the pointers and `.template-version`, which this setup writes.
+   `.claude/settings.json` and `.codex/hooks.json`, or to change its pattern to the owner's deploy command. Keep the file
+   `hooks/refuse-bare-deploy.py` either way: `hooks/guard.py` uses its reading of shell quotes. Run the hook's test after a
+   change. Keep the session-start hook (`hooks/session-start.py`): it reads the pointers and `.template-version`, which
+   this setup writes, and it turns on the pre-commit checks. Tell the owner what `hooks/guard.py` refuses and what it asks
+   about (the top of the file), and change a rule only on the owner's word.
 13. **The licence.** The template's `LICENSE` names the template's author. Leave the `LICENSE` under
     each copied skill's folder as it is: it belongs to that skill. Ask what the owner wants for this repo:
     their own notice, or no licence file in a private repo. Replace or remove the file.
 14. **Check.** Run each line and report the result:
 
     ```bash
-    python3 -I scripts/check-quotes.py --selftest
-    python3 -I scripts/check-quotes.py --all     # skip if quote-reads.json is empty
-    python3 -I scripts/credscan.py --controls
-    python3 -I scripts/update-skills.py --selftest
+    python3 -I scripts/check.py                  # every check; the two quote checks are skipped if no read is listed
     python3 -I scripts/update-skills.py --scan
-    python3 -I scripts/update-template.py --selftest
-    python3 -I hooks/test-refuse-bare-deploy.py
-    python3 -I hooks/session-start.py --selftest
-    python3 -I scripts/build-hub.py --check
     ```
 
     Then search for placeholders that are left, and list each one:

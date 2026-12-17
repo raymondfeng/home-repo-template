@@ -64,6 +64,10 @@ against the archive, and every meeting becomes a record with its decisions and i
 | `.agents/skills/check-out` | Read an outside source into an archive, a read doc and a table of borrows |
 | `.agents/skills/capture-sync` | Turn a meeting or a chat into a record with rulings, proposals and todos |
 | `.agents/skills/share-report` | Build a page from a doc and check it by eye |
+| `scripts/check.py` | Runs every check below from one command. `--staged` runs the fast ones over the staged files, and `--list` says what each one holds |
+| `scripts/lint-repo.py` | The repo's structure rules as a check: where a doc goes and its name, what a decision doc leaves open for the owner, archives that match their `SNAPSHOT.txt`, reads that are listed, skills and hook wiring, and the size of `AGENTS.md` |
+| `hooks/guard.py` | A `PreToolUse` hook with the stop rules a command can show. It refuses `git add -A`, a commit that names no paths, a kill by pattern, and an edit of a generated file or a copied skill. It asks the owner before a force-push, a write to a public repo, and an issue, comment or pull request that other people read. `hooks/test-guard.py` holds its cases |
+| `hooks/git/pre-commit` | Runs `check.py --staged`, which includes the credential scan. The session-start hook turns it on (`core.hooksPath`) in a checkout that has no hooks path; by hand: `git config core.hooksPath hooks/git` |
 | `scripts/check-quotes.py` | Checks each quote in a doc as a fixed string against its archive. `scripts/quote-reads.json` lists every read |
 | `scripts/check-pointers.py` | Checks each pointer in `AGENTS.md` against the checkout it names, and prints one table: the branch, the changed files, and the commits ahead and behind for every repo. `--workspace` also writes `home.code-workspace`, one editor window over this repo and every checkout |
 | `scripts/shipped-assets.py` | Decides which archive files under `docs/assets/` ship with the site: only the ones that a shipped file names. The rest stay in git. `scripts/test-shipped-assets.py` holds its cases |
@@ -86,23 +90,17 @@ against the archive, and every meeting becomes a record with its decisions and i
 | `docs/diagrams/`, `scripts/build-readme-diagram.py` | The diagram above, as a light and a dark SVG, and the script that writes both |
 | `DEPLOY-LEDGER.md` | One entry per deploy. The script reads the top entry as its baseline |
 | `hooks/refuse-bare-deploy.py` | A `PreToolUse` hook that refuses a bare `cf deploy` and the other commands that change what the site serves, with its test. It covers the `cf` CLI only: if another deploy tool is installed, add its commands to the hook. `.claude/settings.json` wires it for Claude Code, and `.codex/hooks.json` for Codex |
-| `hooks/session-start.py` | A `SessionStart` hook that opens each session with the `check-pointers.py` table, a line when the template has commits this copy has not taken (asked at most once a day), and a line when a template update is staged. It never stops a session: a part that fails prints nothing |
+| `hooks/session-start.py` | A `SessionStart` hook that opens each session with the `check-pointers.py` table, a line when the template has commits this copy has not taken (asked at most once a day), and a line when a template update is staged. It also turns on the pre-commit checks, once. It never stops a session: a part that fails prints nothing |
 
 ## Set it up
 
 1. Copy this folder beside your other repos (on GitHub: "Use this template"), and clone it.
-2. Run the checks. Each must pass; the `--plant` run passes by exiting 1:
+2. Rebuild the hub, whose pages show your copy's own dates, and commit what it writes. Then run the checks:
 
    ```bash
-   python3 -I scripts/check-quotes.py --all            # every read here: 2 of 2 pass
-   python3 -I scripts/check-quotes.py --all --plant    # must exit 1
-   python3 -I scripts/credscan.py --controls           # controls 15/15
-   python3 -I scripts/check-pointers.py --selftest     # 18 cases, 0 wrong
-   python3 -I scripts/update-skills.py --selftest      # 37 cases, 0 wrong
-   python3 -I scripts/update-template.py --selftest    # 55 cases, 0 wrong
-   python3 -I hooks/test-refuse-bare-deploy.py
-   python3 -I hooks/session-start.py --selftest        # 10 cases, 0 wrong
-   python3 -I scripts/build-hub.py --check             # the five generated hub files are current
+   python3 -I scripts/build-hub.py
+   git commit -m "Hub: first build" -- index.html docs.html changelog.html 404.html search-index.json
+   python3 -I scripts/check.py                         # 14 of 14 checks pass
    ```
 
 3. Start your agent in this folder and say "set up this repo". The `setup-repo` skill asks for what only you can
@@ -124,12 +122,13 @@ The template is set up for both, from one copy of everything:
 | Rules | `CLAUDE.md`, which imports `AGENTS.md` | `AGENTS.md` |
 | Skills | `.claude/skills`, a link to `.agents/skills` | `.agents/skills` |
 | Deploy hook | `.claude/settings.json` | `.codex/hooks.json` |
+| Guard hook | `.claude/settings.json` | `.codex/hooks.json` |
 | Session-start hook | `.claude/settings.json` | `.codex/hooks.json` |
 
 Three things to know:
 
 - Codex runs a project hook only after you review and trust it, and it asks again when the hook's definition changes.
-  Until then the deploy guard and the session-start status are off in Codex.
+  Until then the deploy hook, the guard and the session-start status are off in Codex.
 - Codex stops reading project instructions at 32 KiB by default (`project_doc_max_bytes`). Keep `AGENTS.md` under
   that, or move detail into a skill's own files.
 - `.claude/skills` is a symbolic link. On Windows, clone with `git config core.symlinks true`, or the link arrives as

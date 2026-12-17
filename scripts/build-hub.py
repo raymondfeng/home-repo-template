@@ -5,19 +5,23 @@
     python3 -I scripts/build-hub.py --check   # exit 1 if any of them is not what this script would write
     python3 -I scripts/build-hub.py --help    # this text; nothing is built or written. Any other argument exits 2
 
-- index.html: counts by type, the "Start here" list, and what is new.
+- index.html: what is open for the owner (the `**Open for the owner:**` line of each decision doc;
+  scripts/lint-repo.py holds its form), counts by type, the "Start here" list, and what is new.
 - docs.html: every tracked doc, report, published deck (`docs/deck/*.pptx`) and published video (`docs/video/*.mp4`), with type and age filters, a sort, and search. `?type=read`, `?age=30`,
   `?sort=title` and `?q=words` work as URLs.
 - changelog.html: one row per deploy: each commit whose subject is `Deploy <id>: <what shipped>`.
 - 404.html: the page a missing path answers with. Its links start at the site root, because it is served at any path.
 - search-index.json: the text of every doc, for full-text search. docs.html loads it on the first search.
 
+A commit whose message has the line `Hub-dates: keep` does not count as a change to the docs it touches. Use it for one
+mechanical edit of many docs, which would fill "what's new" with docs that say nothing new.
+
 The roster is `git ls-files`, so a deploy pinned to HEAD never links a file that is not in it. Dates come from git.
 A doc's type comes from its folder (a folder that TYPES does not name gives the type "Doc"), its title from its first `# ` heading, and its note from site/manifest.json or
 else from its first paragraph. So a doc with no manifest entry still appears. Nothing in the output depends on today's
 date: the pages carry each date, and site/hub.js works out what is new. Run this after the commit that adds a doc,
 then commit the five files. Never edit them by hand."""
-import html, json, pathlib, re, subprocess, sys
+import html, importlib.util, json, pathlib, re, subprocess, sys
 from html.parser import HTMLParser
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -26,6 +30,9 @@ TYPES = [("canon", "Claim"), ("landscape", "Read"), ("syncs", "Sync"), ("plans",
 LABEL = dict(TYPES)
 SKIP = ("docs/README.md",)
 E = html.escape
+_spec = importlib.util.spec_from_file_location("lint_repo", ROOT / "scripts/lint-repo.py")
+LINT = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(LINT)
 
 
 def git(*args):
@@ -35,7 +42,7 @@ def git(*args):
 def git_dates():
     """{path: (added, updated)} from one pass over the log, newest commit first."""
     out, date = {}, ""
-    for ln in git("log", "--format=%x00%cs", "--name-only", "--", "docs", "reports").split("\n"):
+    for ln in git("log", "--invert-grep", "--grep=^Hub-dates: keep$", "--format=%x00%cs", "--name-only", "--", "docs", "reports").split("\n"):
         if ln.startswith("\x00"):
             date = ln[1:]
         elif ln:
@@ -71,6 +78,11 @@ def plain(md):
     return re.sub(r"\s+", " ", re.sub(r"[*_`|]", "", md)).strip()
 
 
+def open_for_owner(path):
+    """What a decision doc leaves open, read by the lint's own parser; nothing when the line is missing or wrong."""
+    return LINT.open_for_owner((ROOT / path).read_text(encoding="utf-8", errors="replace"))[0] or {"rule": [], "defaults": []}
+
+
 def read_doc(path):
     text = (ROOT / path).read_text(encoding="utf-8", errors="replace")
     if path.endswith((".pptx", ".mp4")):  # a published deck or video: listed by its file name, and opened as the file
@@ -83,6 +95,7 @@ def read_doc(path):
     m = re.search(r"(?m)^#\s+(.+)$", text)
     title = plain(m.group(1)) if m else pathlib.Path(path).stem
     body = text[m.end():] if m else text
+    body = re.sub(r"(?m)^\*\*Open for the owner:\*\*.*\n?", "", body, count=1)  # the home page lists it; it is not the doc's note
     first = next((p for p in re.split(r"\n\s*\n", body) if p.strip() and not re.match(r"\s*(#|\||```|---)", p)), "")
     note = plain(first)
     return title, (note[:217].rsplit(" ", 1)[0] + "…" if len(note) > 220 else note), plain(body)
@@ -150,6 +163,21 @@ def row(e):
             f'{note}<p class="meta"><code>{E(e["path"])}</code> · updated {e["updated"] or "—"}</p><p class="hit" hidden></p></li>')
 
 
+def open_section(es):
+    """The decisions that wait on the owner, then, folded, the defaults that stand unless the owner reverses them."""
+    found = [(e, open_for_owner(e["path"])) for e in es if e["kind"] == "decisions"]
+
+    def rows(key):
+        return "".join(f'<li><a class="title" href="{E(e["href"])}">{E(e["title"])}</a><p class="note">{E(", ".join(o[key]))}</p></li>'
+                       for e, o in found if o[key])
+    rule, defaults = rows("rule"), rows("defaults")
+    n = sum(bool(o["defaults"]) for _, o in found)
+    rule = f'<ul class="list">{rule}</ul>' if rule else '<p class="lede">Nothing waits for a ruling.</p>'
+    defaults = (f'<details><summary>Defaults that stand unless the owner reverses them ({n} doc{"" if n == 1 else "s"})</summary>'
+                f'<ul class="list">{defaults}</ul></details>') if defaults else ""
+    return f'<section id="open"><h2>Waits for the owner\'s ruling</h2>{rule}{defaults}</section>' if found else ""
+
+
 def home(site, manifest, es, ds):
     count = {k: sum(e["kind"] == k for e in es) for k, _ in TYPES}
     tiles = "".join(f'<a class="tile" href="docs.html?type={k}"><b>{count[k]}</b><span>{label}{"" if count[k] == 1 else "s"}</span></a>'
@@ -162,6 +190,7 @@ def home(site, manifest, es, ds):
     intro = f'<p class="lede">{E(manifest["intro"])}</p>' if manifest.get("intro") else ""
     return page(site, "Home", "./", f"""<h1>{E(site)}</h1>
 {intro}{last}
+{open_section(es)}
 <section><h2>Browse</h2><div class="tiles">{tiles}</div></section>
 {start}
 <section id="whatsnew"><h2>What's new</h2>

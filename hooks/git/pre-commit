@@ -1,0 +1,5 @@
+#!/bin/sh
+# The repo's pre-commit hook: the lint and the credential scan over the staged files. A session turns it on with
+#   git config core.hooksPath hooks/git
+# and hooks/session-start.py does that for a checkout that has no hooks path set.
+exec python3 -I "$(git rev-parse --show-toplevel)/scripts/check.py" --staged

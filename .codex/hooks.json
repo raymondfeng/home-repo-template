@@ -8,6 +8,11 @@
       "type": "command",
       "command": "python3 -I \"$(git rev-parse --show-toplevel)/hooks/refuse-bare-deploy.py\"",
       "statusMessage": "Checking for a bare deploy"
+     },
+     {
+      "type": "command",
+      "command": "python3 -I \"$(git rev-parse --show-toplevel)/hooks/guard.py\"",
+      "statusMessage": "Checking the stop rules"
      }
     ]
    }

@@ -7,7 +7,9 @@ It prints, into the agent's context:
   - a line when the template has commits this copy has not taken. It asks the template with `git ls-remote` at most
     once a day and keeps the answer under `git rev-parse --git-path template-update.peek`; a copy with no
     .template-version gets no line;
-  - a line when a template update is staged and waits for --apply, --continue or --abort.
+  - a line when a template update is staged and waits for --apply, --continue or --abort;
+  - a line, once, when it turns on the repo's pre-commit checks: a checkout with no `core.hooksPath` gets
+    `hooks/git`, so that a commit runs `scripts/check.py --staged`. A hooks path that is already set is kept.
 
 It never stops a session. Any failure (no network, a private template, a slow repo) prints nothing for that part, and
 the hook always exits 0. Wired in .claude/settings.json and .codex/hooks.json with the matcher "startup".
@@ -91,10 +93,20 @@ def template_lines(root, now):
     return out
 
 
+def git_hooks(root):
+    """Turn on the repo's pre-commit checks in a checkout that has no hooks path yet, and say so once."""
+    if not (root / "hooks" / "git" / "pre-commit").is_file() or git(root, "config", "--get", "core.hooksPath"):
+        return []
+    if git(root, "config", "core.hooksPath", "hooks/git") is None:
+        return []
+    return ["Turned on this repo's pre-commit checks (`git config core.hooksPath hooks/git`): a commit now runs "
+            "`python3 -I scripts/check.py --staged`."]
+
+
 def status(root, now=None):
     now = time.time() if now is None else now
     lines = []
-    for part in (lambda: pointers(root), lambda: template_lines(root, now)):
+    for part in (lambda: pointers(root), lambda: template_lines(root, now), lambda: git_hooks(root)):
         try:
             lines += part()
         except Exception:
@@ -153,6 +165,14 @@ def selftest():
                                                            "repo  state", "lib   ok"])
         (c / "scripts" / "check-pointers.py").write_text("raise SystemExit(1)\n")
         check("a failing pointer check prints nothing", status(c, 1000), [])
+        (c / "scripts" / "check-pointers.py").unlink()
+        (c / "hooks" / "git").mkdir(parents=True)
+        (c / "hooks" / "git" / "pre-commit").write_text("#!/bin/sh\n")
+        check("a checkout with no hooks path gets the repo's", any("pre-commit checks" in l for l in status(c, 1000)), True)
+        check("and it is set", git(c, "config", "--get", "core.hooksPath"), "hooks/git")
+        check("the second session says nothing", status(c, 1000), [])
+        git(c, "config", "core.hooksPath", ".husky")
+        check("a hooks path the owner set is kept", (status(c, 1000), git(c, "config", "--get", "core.hooksPath")), ([], ".husky"))
         r = subprocess.run([sys.executable, "-I", __file__], cwd=c, capture_output=True, text=True)
         check("the hook exits 0", r.returncode, 0)
     finally:
